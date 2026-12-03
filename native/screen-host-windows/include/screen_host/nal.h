@@ -11,6 +11,8 @@
 namespace shs {
 
 enum class Codec : uint8_t { kHevc = 1, kH264 = 2 };
+// What the host asks the encoder for: HEVC when available (auto), or one.
+enum class CodecPreference { kAuto, kHevc, kH264 };
 
 struct NalView {
   const uint8_t* data;

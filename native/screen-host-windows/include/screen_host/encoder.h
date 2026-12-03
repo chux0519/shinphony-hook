@@ -23,7 +23,6 @@ namespace shs {
 
 using Microsoft::WRL::ComPtr;
 
-enum class CodecPreference { kAuto, kHevc, kH264 };
 
 struct EncoderConfig {
   CodecPreference codec = CodecPreference::kAuto;

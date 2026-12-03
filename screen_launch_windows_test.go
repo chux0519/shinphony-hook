@@ -101,7 +101,7 @@ func TestLaunchScreenHostRegistersAndRunsTheTask(t *testing.T) {
 	app := filepath.Join(t.TempDir(), screenHostAppExe)
 	os.WriteFile(app, []byte("MZ"), 0o600)
 	calls := stubScreenLaunch(t, []string{app}, false)
-	if err := launchScreenHost(""); err != nil {
+	if err := launchScreenHost(`C:\Users\someone\.shinphony-agent`); err != nil {
 		t.Fatal(err)
 	}
 	if len(*calls) != 2 {
@@ -113,7 +113,8 @@ func TestLaunchScreenHostRegistersAndRunsTheTask(t *testing.T) {
 		t.Fatalf("create %q", create)
 	}
 	xml := create[len(create)-1]
-	if !strings.Contains(xml, "<Command>"+app+"</Command>") || !strings.Contains(xml, `<UserId>EXAMPLE\someone</UserId>`) {
+	if !strings.Contains(xml, "<Command>"+app+"</Command>") || !strings.Contains(xml, `<UserId>EXAMPLE\someone</UserId>`) ||
+		!strings.Contains(xml, `<Arguments>--background --state-dir &#34;C:\Users\someone\.shinphony-agent&#34;</Arguments>`) {
 		t.Fatalf("task XML %s", xml)
 	}
 	if _, err := os.Stat(create[5]); !os.IsNotExist(err) {

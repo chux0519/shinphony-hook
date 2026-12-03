@@ -99,7 +99,8 @@ the app (for `cli.json` and its CLI calls) and its host take the state dir from
   `%LOCALAPPDATA%\Programs\Shinphony Hook\` (a regular file; links are not followed).
 - Launch: a process started from an SSH session has no desktop, so the CLI registers
   the scheduled task `Shinphony Hook App` (this user, interactive token of the signed-in
-  session, limited rights, no trigger, no time limit, one instance) and runs it. When the
+  session, limited rights, no trigger, no time limit, one instance; arguments
+  `--background --state-dir "<the CLI's state folder>"`) and runs it. When the
   app already runs, nothing is started: the running host watches the tickets folder. The
   app keeps itself to one instance per session.
 - Desktop: the console session from WTS (`WTSGetActiveConsoleSessionId`,

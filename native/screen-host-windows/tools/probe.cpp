@@ -12,6 +12,7 @@
 #include <bcrypt.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -66,7 +67,10 @@ int wmain(int argc, wchar_t** argv) {
   int pingEveryMs = 1000;
   int maxFps = 0;
   std::wstring logPath;  // a timeline, flushed as it goes
-  int inputEvery = 0;    // > 0: a pointer move (no buttons) every N seconds  // > 0: Settings with this max fps right after Hello
+  int inputEvery = 0;    // > 0: a pointer move (no buttons) every N seconds
+  // Moves the pointer to the picture's centre and back to where it was (no
+  // buttons), checked through the host's Cursor messages.
+  bool inputCheck = false;  // > 0: Settings with this max fps right after Hello
   std::string givenToken;  // armed already (e.g. by `shinphony-hook screen arm`)
   int seconds = 5, maxW = 0, maxH = 0, keyframeAt = -1, pauseAt = -1;
   for (int i = 1; i < argc; ++i) {
@@ -79,6 +83,7 @@ int wmain(int argc, wchar_t** argv) {
     else if (a == L"--fps" && i + 1 < argc) maxFps = _wtoi(argv[++i]);
     else if (a == L"--log" && i + 1 < argc) logPath = argv[++i];
     else if (a == L"--input-every" && i + 1 < argc) inputEvery = _wtoi(argv[++i]);
+    else if (a == L"--input-check") inputCheck = true;
     else if (a == L"--token" && i + 1 < argc) {
       const std::wstring t = argv[++i];
       for (wchar_t c : t) givenToken.push_back(static_cast<char>(c & 0x7F));
@@ -145,6 +150,10 @@ int wmain(int argc, wchar_t** argv) {
   double acceptedMs = -1, firstFrameMs = -1;
   std::vector<double> pongMs;
   std::string lastTiming = "null";
+  int cursorX = -1, cursorY = -1;
+  int inputState = 0;  // 0 waiting for a first Cursor, 1 moved to centre, 2 moved back, 3 done
+  int origX = -1, origY = -1;
+  double inputMoveMs = -1, inputBackMs = -1, inputSentAt = 0;
   uint32_t lastTargetBps = 0;
   int lastPingSecond = -1;
   bool keyframeSent = false, paused = false, resumed = false;
@@ -178,6 +187,13 @@ int wmain(int argc, wchar_t** argv) {
       lastInputSecond = sec;
       sendMsg(p::EncodeClient(p::Pointer{static_cast<uint16_t>(width / 2), static_cast<uint16_t>(height / 2), 0}));
       logLine("t=" + std::to_string(sec) + " sent pointer move");
+    }
+    if (inputCheck && inputState == 0 && cursorX >= 0 && width > 0 && sec >= 1) {
+      origX = cursorX;
+      origY = cursorY;
+      inputState = 1;
+      inputSentAt = ms;
+      sendMsg(p::EncodeClient(p::Pointer{static_cast<uint16_t>(width / 2), static_cast<uint16_t>(height / 2), 0}));
     }
     if (keyframeAt >= 0 && sec >= keyframeAt && !keyframeSent) {
       keyframeSent = true;
@@ -225,6 +241,20 @@ int wmain(int argc, wchar_t** argv) {
       }
       if (type == 0x80) logLine("t=" + std::to_string(at / 1000.0) + " Welcome");
       if (type == 0x8F) logLine("t=" + std::to_string(at / 1000.0) + " Bye " + std::to_string(pl.empty() ? 0 : pl[0]));
+      if (type == 0x87 && pl.size() == 5) {
+        cursorX = (pl[0] << 8) | pl[1];
+        cursorY = (pl[2] << 8) | pl[3];
+        const int cx = width / 2, cy = height / 2;
+        if (inputState == 1 && std::abs(cursorX - cx) <= 2 && std::abs(cursorY - cy) <= 2) {
+          inputMoveMs = at - inputSentAt;
+          inputState = 2;
+          inputSentAt = at;
+          sendMsg(p::EncodeClient(p::Pointer{static_cast<uint16_t>(origX), static_cast<uint16_t>(origY), 0}));
+        } else if (inputState == 2 && std::abs(cursorX - origX) <= 2 && std::abs(cursorY - origY) <= 2) {
+          inputBackMs = at - inputSentAt;
+          inputState = 3;
+        }
+      }
       if (type == 0x85 && pl.size() >= 4) {
         lastTargetBps = (uint32_t{pl[0]} << 24) | (uint32_t{pl[1]} << 16) | (uint32_t{pl[2]} << 8) | pl[3];
       }
@@ -281,8 +311,8 @@ int wmain(int argc, wchar_t** argv) {
   if (!pongMs.empty()) pongAvg /= pongMs.size();
   std::printf("{\"ok\":true,\"armMs\":%.1f,\"port\":%d,\"acceptedMs\":%.1f,\"firstFrameMs\":%.1f,\"width\":%d,"
               "\"height\":%d,\"codec\":%d,\"frames\":%d,\"keyframes\":%d,\"fps\":%.1f,\"mbps\":%.2f,\"pongMs\":%.2f,"
-              "\"desktopState\":%d,\"bye\":%d,\"targetMbps\":%.2f,\"pongs\":[%s],\"timing\":%s,\"types\":{%s}}\n",
+              "\"desktopState\":%d,\"bye\":%d,\"targetMbps\":%.2f,\"input\":{\"done\":%s,\"toCentreMs\":%.1f,\"backMs\":%.1f,\"state\":%d,\"cursor\":[%d,%d],\"from\":[%d,%d]},\"pongs\":[%s],\"timing\":%s,\"types\":{%s}}\n",
               armMs, port, acceptedMs, firstFrameMs, width, height, codec, frames, keyframes, frames / secs,
-              videoBytes * 8 / secs / 1e6, pongAvg, lastDesktop, byeReason, lastTargetBps / 1e6, pongList.c_str(), lastTiming.c_str(), types.c_str());
+              videoBytes * 8 / secs / 1e6, pongAvg, lastDesktop, byeReason, lastTargetBps / 1e6, inputState == 3 ? "true" : "false", inputMoveMs, inputBackMs, inputState, cursorX, cursorY, origX, origY, pongList.c_str(), lastTiming.c_str(), types.c_str());
   return 0;
 }

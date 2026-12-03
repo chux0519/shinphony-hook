@@ -8,7 +8,8 @@ import (
 )
 
 func TestScreenHostTaskXMLRunsTheAppInTheSignedInSession(t *testing.T) {
-	xml := screenHostTaskXML(`C:\Users\someone\AppData\Local\Programs\Shinphony Hook\shinphony_hook_app.exe`, `EXAMPLE\someone`)
+	xml := screenHostTaskXML(`C:\Users\someone\AppData\Local\Programs\Shinphony Hook\shinphony_hook_app.exe`, `EXAMPLE\someone`,
+		`C:\Users\someone\.shinphony-agent`)
 	for _, want := range []string{
 		`<LogonType>InteractiveToken</LogonType>`,
 		`<RunLevel>LeastPrivilege</RunLevel>`,
@@ -19,6 +20,8 @@ func TestScreenHostTaskXMLRunsTheAppInTheSignedInSession(t *testing.T) {
 		`<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>`,
 		`<Command>C:\Users\someone\AppData\Local\Programs\Shinphony Hook\shinphony_hook_app.exe</Command>`,
 		`<WorkingDirectory>C:\Users\someone\AppData\Local\Programs\Shinphony Hook</WorkingDirectory>`,
+		// In the background (no window for a phone's request), with the CLI's state folder.
+		`<Arguments>--background --state-dir &#34;C:\Users\someone\.shinphony-agent&#34;</Arguments>`,
 	} {
 		if !strings.Contains(xml, want) {
 			t.Errorf("task XML lacks %s:\n%s", want, xml)
@@ -31,12 +34,28 @@ func TestScreenHostTaskXMLRunsTheAppInTheSignedInSession(t *testing.T) {
 }
 
 func TestScreenHostTaskXMLEscapes(t *testing.T) {
-	xml := screenHostTaskXML(`C:\A&B <x>\app.exe`, `EXAMPLE\o'"`)
+	xml := screenHostTaskXML(`C:\A&B <x>\app.exe`, `EXAMPLE\o'"`, `C:\s`)
 	if strings.Contains(xml, `A&B <x>`) || !strings.Contains(xml, `A&amp;B &lt;x&gt;`) {
 		t.Fatalf("path not escaped:\n%s", xml)
 	}
 	if !strings.Contains(xml, `<UserId>EXAMPLE\o&#39;&#34;</UserId>`) {
 		t.Fatalf("user not escaped:\n%s", xml)
+	}
+}
+
+func TestScreenHostTaskArguments(t *testing.T) {
+	cases := map[string]string{
+		`C:\Users\someone\.shinphony-agent`: `--background --state-dir "C:\Users\someone\.shinphony-agent"`,
+		`C:\with space\state\`:              `--background --state-dir "C:\with space\state"`, // a trailing \ would escape the quote
+		`C:\`:                               `--background --state-dir "C:\\"`,
+		``:                                  `--background`,
+		`relative\dir`:                      `--background`, // only absolute folders
+		`C:\quote"in`:                       `--background`, // cannot be quoted safely
+	}
+	for in, want := range cases {
+		if got := screenHostTaskArguments(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
 	}
 }
 

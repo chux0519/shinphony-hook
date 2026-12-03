@@ -5,10 +5,56 @@
 #include <cstdio>
 
 #include "screen_host/clock.h"
+#include "screen_host/server_win.h"
 #include "screen_host/pipeline_win.h"
 #include "screen_host/win_acl.h"
 
 namespace shs {
+
+namespace {
+
+bool IsAbsoluteWindowsPath(const std::wstring& p) {
+  const bool drive = p.size() >= 3 && iswalpha(p[0]) && p[1] == L':' && (p[2] == L'\\' || p[2] == L'/');
+  const bool unc = p.size() >= 3 && p[0] == L'\\' && p[1] == L'\\';
+  return drive || unc;
+}
+
+std::wstring Widen(const std::string& s) {
+  if (s.empty()) return {};
+  const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+  std::wstring w(static_cast<size_t>(n), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+  return w;
+}
+
+}  // namespace
+
+std::wstring ResolveStateDir(const std::vector<std::string>& args, const std::wstring& envStateDir,
+                             const std::wstring& home) {
+  for (size_t i = 0; i + 1 < args.size(); ++i) {
+    if (args[i] == "--state-dir") {
+      const std::wstring v = Widen(args[i + 1]);
+      if (IsAbsoluteWindowsPath(v)) return v;
+    }
+  }
+  if (IsAbsoluteWindowsPath(envStateDir)) return envStateDir;
+  if (home.empty()) return {};
+  return home + L"\\.shinphony-agent";
+}
+
+bool ReadSavedSwitch(const std::wstring& stateDir) {
+  const std::wstring path = stateDir + L"\\screen-host\\switch.json";
+  if (!IsPrivateObject(path, false)) return false;
+  HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                         FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return false;
+  char buf[256] = {};
+  DWORD n = 0;
+  ReadFile(h, buf, sizeof buf - 1, &n, nullptr);
+  CloseHandle(h);
+  const std::string body(buf, n);
+  return body.find("\"enabled\":true") != std::string::npos && body.find("\"v\":1") != std::string::npos;
+}
 
 std::string ConsoleDesktopName() {
   return CurrentDesktopState() == DesktopState::kActive ? "active" : "locked";
@@ -53,7 +99,7 @@ ScreenHost::~ScreenHost() {
 bool ScreenHost::Start(bool enabled) {
   if (watcher_) return true;
   desktop_ = options_.desktop();
-  SetEnabled(enabled);
+  Apply(enabled, false);
   watcher_ = std::make_unique<TicketWatcher>(options_.stateDir, [this](const Ticket& t) { return OnTicket(t); });
   if (!watcher_->Start()) {
     watcher_.reset();
@@ -66,7 +112,7 @@ bool ScreenHost::Start(bool enabled) {
 }
 
 void ScreenHost::Stop() {
-  SetEnabled(false);
+  Apply(false, false);  // the app stops; the user's switch stays as it was
   if (monitor_.joinable()) {
     SetEvent(stopEvent_);
     monitor_.join();
@@ -81,7 +127,15 @@ void ScreenHost::Stop() {
   }
 }
 
-void ScreenHost::SetEnabled(bool enabled) {
+void ScreenHost::SetEnabled(bool enabled) { Apply(enabled, true); }
+
+void ScreenHost::Apply(bool enabled, bool remember) {
+  if (remember) {
+    CreatePrivateDirectory(options_.stateDir);
+    CreatePrivateDirectory(options_.stateDir + L"\\screen-host");
+    WriteAtomic(options_.stateDir + L"\\screen-host", L"switch.json",
+                enabled ? "{\"v\":1,\"enabled\":true}" : "{\"v\":1,\"enabled\":false}");
+  }
   std::unique_ptr<ScreenServer> stopping;
   {
     std::lock_guard<std::mutex> lock(mu_);
@@ -120,15 +174,32 @@ std::optional<TicketAck> ScreenHost::OnTicket(const Ticket& ticket) {
   return TicketAck::kOk;
 }
 
-std::string ScreenHost::StatusJson() {
+int ScreenHost::port() {
   std::lock_guard<std::mutex> lock(mu_);
-  const bool listening = server_ != nullptr && server_->port() != 0;
+  return server_ ? server_->port() : 0;
+}
+
+HostStatus ScreenHost::Status() {
+  std::lock_guard<std::mutex> lock(mu_);
+  HostStatus s;
+  s.pid = GetCurrentProcessId();
+  s.startedAtMs = startedAtMs_;
+  s.enabled = enabled_;
+  s.listening = server_ != nullptr && server_->port() != 0;
+  s.port = s.listening ? server_->port() : 0;
+  s.desktop = desktop_;
+  return s;
+}
+
+std::string ScreenHost::StatusJson() {
+  const HostStatus s = Status();
   char buf[512];
   std::snprintf(buf, sizeof buf,
-                "{\"v\":1,\"pid\":%lu,\"startedAt\":%lld,\"enabled\":%s,\"listening\":%s,\"port\":%d,"
-                "\"permissions\":{\"screen\":true,\"input\":true},\"desktop\":\"%s\"}",
-                GetCurrentProcessId(), static_cast<long long>(startedAtMs_), enabled_ ? "true" : "false",
-                listening ? "true" : "false", listening ? server_->port() : 0, desktop_.c_str());
+                "{\"v\":1,\"pid\":%lld,\"startedAt\":%lld,\"enabled\":%s,\"listening\":%s,\"port\":%d,"
+                "\"permissions\":{\"screen\":%s,\"input\":%s},\"desktop\":\"%s\"}",
+                static_cast<long long>(s.pid), static_cast<long long>(s.startedAtMs), s.enabled ? "true" : "false",
+                s.listening ? "true" : "false", s.port, s.screenPermission ? "true" : "false",
+                s.inputPermission ? "true" : "false", s.desktop.c_str());
   return buf;
 }
 
