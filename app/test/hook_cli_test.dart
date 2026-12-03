@@ -108,4 +108,22 @@ void main() {
     final r = FakeRunner({'pairings --retire-profile phone-a': ok('{"retired":"phone-b"}')});
     expect(HookCli('/x', runner: r.call).retirePairing('phone-a'), throwsA(isA<CliFailure>()));
   });
+
+  test('an older Hook without the command is CliUnsupported (usage error)', () async {
+    final r = FakeRunner({
+      'screen status --json': ProcessResult(1, 1, '', 'usage: shinphony-hook [flags] init|install-service|status\n'),
+    });
+    expect(HookCli('/x', runner: r.call).screenStatus(), throwsA(isA<CliUnsupported>()));
+  });
+
+  test('an older Hook printing text instead of JSON is CliUnsupported', () async {
+    final r = FakeRunner({'pairings --json': ok('phone-a  relay  2026-11-30\n')});
+    expect(HookCli('/x', runner: r.call).pairings(), throwsA(isA<CliUnsupported>()));
+  });
+
+  test('a real error is not mistaken for an older Hook', () async {
+    final r = FakeRunner({'pairings --json': ProcessResult(1, 1, '{"error":"unsafe_state_directory"}', 'unsafe_state_directory')});
+    expect(HookCli('/x', runner: r.call).pairings(),
+        throwsA(allOf(isA<CliFailure>(), isNot(isA<CliUnsupported>()))));
+  });
 }

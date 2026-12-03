@@ -24,6 +24,12 @@ class CliFailure implements Exception {
   String toString() => message;
 }
 
+/// The installed Hook is older than this app: it does not know the command
+/// (it prints its usage) or does not answer it in JSON.
+class CliUnsupported extends CliFailure {
+  const CliUnsupported(super.message);
+}
+
 typedef ProcessRunner = Future<ProcessResult> Function(String executable, List<String> args);
 
 Future<ProcessResult> _run(String exe, List<String> args) =>
@@ -49,6 +55,7 @@ class HookCli implements HookSource {
     }
     if (r.exitCode != 0) {
       final err = '${r.stderr}'.trim();
+      if (err.startsWith('usage:')) throw CliUnsupported(err);
       throw CliFailure(err.isEmpty ? '${args.first}: exit ${r.exitCode}' : err);
     }
     return '${r.stdout}';
@@ -62,7 +69,7 @@ class HookCli implements HookSource {
     } on FormatException {
       // fall through
     }
-    throw CliFailure('${args.first}: unexpected output');
+    throw CliUnsupported('${args.first}: unexpected output');
   }
 
   @override

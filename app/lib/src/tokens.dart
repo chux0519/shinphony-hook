@@ -73,3 +73,21 @@ class StatusDot extends StatelessWidget {
   Widget build(BuildContext context) =>
       Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle));
 }
+
+/// Shown where the installed Hook is older than this app.
+class UpdateHookCard extends StatelessWidget {
+  final String? version;
+  const UpdateHookCard({super.key, this.version});
+  @override
+  Widget build(BuildContext context) => TokCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Update Hook to use this', style: Tok.title),
+          const SizedBox(height: Tok.xs),
+          Text(
+            'The installed Hook${version == null ? '' : ' ($version)'} is older than this app. '
+            'Update it from the Shinphony app (server settings), then reopen this window.',
+            style: Tok.secondary,
+          ),
+        ]),
+      );
+}
