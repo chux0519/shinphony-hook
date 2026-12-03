@@ -1,4 +1,5 @@
-# Hook App (Flutter, app/): analyze and unit tests. No secrets; runs only when
+# Hook App (Flutter, app/): analyze, unit tests, a Linux release build and a
+# headless smoke run. No secrets; runs only when
 # the app or this workflow changes.
 name: App
 
@@ -31,7 +32,7 @@ jobs:
       # Native assets (cnativeapi) build against GTK 3, X11 and Xi on Linux.
       - name: Linux desktop build dependencies
         working-directory: .
-        run: sudo apt-get update -q && sudo apt-get install -y -q pkg-config libgtk-3-dev libx11-dev libxi-dev
+        run: sudo apt-get update -q && sudo apt-get install -y -q pkg-config libgtk-3-dev libx11-dev libxi-dev ninja-build clang cmake xvfb dbus-x11 python3-dbus python3-gi
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -40,3 +41,10 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+      - run: flutter build linux --release
+      # The built app with --background (tray, no window), a fake CLI and a
+      # temporary state dir under Xvfb, with a StatusNotifierWatcher on the
+      # session bus: it must keep running and register a tray item with an icon
+      # and a menu.
+      - name: Smoke run (tray, no Hook)
+        run: sh tool/linux_smoke.sh build/linux/x64/release/bundle/shinphony_hook_app
