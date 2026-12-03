@@ -16,7 +16,8 @@ Future<Updates> pumpCard(WidgetTester t, Map<String, List<ProcessResult>> answer
     return list.length == 1 ? list.first : list.removeAt(0);
   }
 
-  final u = Updates(HookCli('/x', runner: run), poll: Duration.zero, verifyFor: const Duration(milliseconds: 50));
+  final u = Updates(HookCli('/x', runner: run),
+      poll: Duration.zero, verifyFor: const Duration(milliseconds: 50), detach: (args) async {});
   await u.load();
   await t.pumpWidget(MaterialApp(theme: Tok.theme(), home: Scaffold(body: UpdatesCard(updates: u))));
   await t.pumpAndSettle();
@@ -67,5 +68,31 @@ void main() {
     expect(find.text('Automatic updates'), findsNothing);
     expect(find.text('Check for updates'), findsNothing);
     expect(find.text('Update now'), findsOneWidget);
+  });
+
+  testWidgets('the app: available, then restarting', (t) async {
+    await pumpCard(t, {
+      'update --json': [ok('{"configured":true,"automatic":true,"installed":5}')],
+      'app status --json': [ok('{"installed":true,"sequence":4,"platform":"darwin-universal"}')],
+      'update --check --json': [ok('{"installed":5,"available":5,"updateAvailable":false}')],
+      'app check --json': [ok('{"installed":true,"sequence":4,"available":5,"updateAvailable":true}')],
+      'update --now --json': [ok('{"updated":false,"installed":5,"available":5,"state":"healthy"}')],
+    });
+    await t.tap(find.text('Check for updates'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('App hook-v5 is available'), findsOneWidget);
+    expect(find.textContaining('Hook hook-v'), findsNothing);
+    await t.tap(find.text('Update now'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('restarts in a moment'), findsOneWidget);
+  });
+
+  testWidgets('the app: the recorded result after the restart', (t) async {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    await pumpCard(t, {
+      'update --json': [ok('{"configured":true,"automatic":true,"installed":5}')],
+      'app status --json': [ok('{"installed":true,"sequence":5,"platform":"darwin-universal","last":{"result":"updated","sequence":5,"at":$now}}')],
+    });
+    expect(find.text('App updated to hook-v5.'), findsOneWidget);
   });
 }

@@ -93,6 +93,31 @@ Success is shown only once the running service reports the new release
 (`status`: `releaseSequence`); a download or an applied binary alone is not
 success. Afterwards the app finds the CLI again (the new `cli.json`).
 
+## Hook App updates
+
+The app itself ships in Hook's signed (TUF) release as `app/darwin-universal`
+and `app/windows-<arch>` (same release sequence as Hook). The CLI installs and
+updates it; the app never replaces itself:
+
+| Command | Does |
+|---|---|
+| `app status --json` | installed, path, sequence, and the `last` install/update result |
+| `app check --json` | signed metadata only: installed vs available |
+| `app install --json` / `app update --json` | download (TUF hash), unpack beside the app, verify, quit the running app, swap folders (previous kept as `.<name>.old`), start it with `--background --state-dir`, then wait up to 30 s for its host to rewrite `status.json`; otherwise put the previous app back and start it |
+
+- macOS: release sequence = `CFBundleVersion`; verification = bundle id,
+  `codesign --verify --deep --strict` against the designated requirement
+  (bundle id + the Developer ID team from the signed metadata) and `spctl`
+  (notarized). A fresh install goes to `~/Applications`.
+- Windows: unsigned for now (integrity from TUF); the release is recorded in
+  `hook-app.json` inside the app folder.
+- Refused while a remote screen session is open (`status.json` `session`) and
+  when the release needs a newer Hook (`minHook`).
+
+*Update now* in the app updates Hook first (verified as above), then starts
+`app update` detached; the app quits, restarts on the new release and shows the
+recorded result.
+
 ## Channels to the runner
 
 The native runner answers two method channels. Every method returns `null`
