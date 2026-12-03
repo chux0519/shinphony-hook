@@ -65,9 +65,11 @@ sequence:
 | `app/darwin-universal` | a zip of the signed, notarized and stapled macOS app (x86_64 and arm64) |
 | `app/windows-amd64`, `app/windows-arm64` | later |
 
-The target's `custom` field carries `kind: "app"`, the platform, the app
-version (`CFBundleShortVersionString+CFBundleVersion` on macOS) and the
-sequence. The download is
+The target's `custom` field (contract `apiVersion: 1`) carries `kind: "app"`,
+the platform, the app version (`CFBundleShortVersionString+CFBundleVersion` on
+macOS; the build number is the app's own, unrelated to the Hook sequence), the
+release `sequence`, the expected `bundleId` and Apple `teamId`, and `minHook`,
+the first Hook sequence that can install it (0 for any). The download is
 `https://downloads.potafree.net/agent/targets/app/<sha256>.<platform>`.
 
 How it gets there:
