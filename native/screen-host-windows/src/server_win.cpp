@@ -72,6 +72,9 @@ class SessionRunner : public std::enable_shared_from_this<SessionRunner> {
     ev.desktop = [weak](DesktopState d) {
       if (auto self = weak.lock()) self->Post([self, d] { self->session_->OnDesktop(d, NowMicros()); });
     };
+    ev.inputBlocked = [weak](bool blocked) {
+      if (auto self = weak.lock()) self->Post([self, blocked] { self->session_->OnInputBlocked(blocked); });
+    };
     deps_ = makeDeps(ev);
     Session::Ports ports;
     ports.send = [this](proto::Bytes b) {

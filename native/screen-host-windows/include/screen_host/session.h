@@ -65,6 +65,11 @@ struct EncodedUnit {
 
 using DesktopState = proto::DesktopStateValue;
 
+// Whether input injected by this process is dropped (UIPI): the foreground
+// window's process runs at a higher integrity level, or its token cannot be
+// read (an elevated process from a normal one).
+bool InjectionBlocked(bool foregroundTokenReadable, uint32_t foregroundIntegrity, uint32_t ownIntegrity);
+
 // locked when the session is locked, secure when another desktop (UAC) has
 // the input, else active.
 DesktopState DesktopFrom(bool sessionLocked, bool inputDesktopIsDefault);
@@ -105,6 +110,8 @@ class Session {
   void OnCursor(int x, int y, bool visible);
   void OnCursorImage(int hotX, int hotY, int width, int height, const std::vector<uint8_t>& png);
   void OnDesktop(DesktopState state, int64_t nowMicros);
+  // The pipeline's check of the foreground window: InputBlocked on change.
+  void OnInputBlocked(bool blocked);
   void Tick(int64_t nowMicros);
   void Close();
 
@@ -162,6 +169,8 @@ class Session {
   std::mutex sentMu_;
   std::deque<std::pair<int64_t, size_t>> pendingSends_;  // per queued message: encoded time (-1), bytes
   int rttMillis_ = 0;
+
+  bool inputBlocked_ = false;
 
   // Cursor.
   int cursorX_ = -1, cursorY_ = -1;

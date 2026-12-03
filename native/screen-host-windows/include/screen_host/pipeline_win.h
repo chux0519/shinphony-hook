@@ -89,6 +89,8 @@ class DxgiPipeline : public VideoPipeline {
   int64_t lastCaptureMicros_ = 0;
   bool active_ = false;
   int64_t lastDesktopCheck_ = 0;
+  int64_t lastInputCheck_ = 0;
+  bool inputBlocked_ = false;
   DesktopState reported_ = DesktopState::kActive;
 };
 

@@ -24,6 +24,7 @@ struct PipelineEvents {
   std::function<void(int x, int y, bool visible)> cursor;
   std::function<void(int hotX, int hotY, int w, int h, std::vector<uint8_t> png)> cursorImage;
   std::function<void(DesktopState)> desktop;
+  std::function<void(bool blocked)> inputBlocked;
 };
 
 // Makes a session's pipeline and input; it gets the events the pipeline

@@ -247,6 +247,16 @@ void DxgiPipeline::Loop() {
         continue;
       }
     }
+    // An administrator's window in front blocks our input (UIPI): tell the
+    // client when that changes.
+    if (NowMicros() - lastInputCheck_ >= 500'000) {
+      lastInputCheck_ = NowMicros();
+      const bool blocked = ForegroundBlocksInjection();
+      if (blocked != inputBlocked_) {
+        inputBlocked_ = blocked;
+        if (events_.inputBlocked) events_.inputBlocked(blocked);
+      }
+    }
     // A lock may keep Desktop Duplication alive (no new frames): look again
     // every 250 ms.
     if (NowMicros() - lastDesktopCheck_ >= 250'000) {
