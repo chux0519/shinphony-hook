@@ -108,6 +108,11 @@ func run() error {
 	if len(args) > 0 && args[0] == "windows-sshd" {
 		return windowsSSHDCLI(args[1:], os.Stdout)
 	}
+	if len(args) > 0 && args[0] == "screen" {
+		// The remote screen host in the Hook App: status, and the token
+		// handoff (stdin only) with its ack (docs/screen-host.md).
+		return screenCLI(*dir, args[1:], os.Stdin, os.Stdout)
+	}
 	if !filepath.IsAbs(*creds) {
 		return errors.New("absolute_credentials_path_required")
 	}
