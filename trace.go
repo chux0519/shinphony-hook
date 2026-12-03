@@ -127,6 +127,8 @@ func knownTraceReason(layer, step, reason string) bool {
 type traceStore struct {
 	path     string
 	ch       chan []traceRecord
+	closeMu  sync.RWMutex // held for reading while sending on ch, for writing to close it
+	closed   bool
 	mu       sync.Mutex
 	lines    [][]byte
 	ats      []time.Time
@@ -158,11 +160,20 @@ func (s *traceStore) run() {
 }
 
 // close drains the writer. Only the daemon's shutdown calls it.
+// Records added during or after close are dropped: late tracers (goroutines
+// shutdown does not wait for) must never send on the closed channel.
 func (s *traceStore) close() {
-	if s != nil && s.ch != nil {
-		close(s.ch)
-		<-s.done
+	if s == nil || s.ch == nil {
+		return
 	}
+	s.closeMu.Lock()
+	already := s.closed
+	if !already {
+		s.closed = true
+		close(s.ch)
+	}
+	s.closeMu.Unlock()
+	<-s.done
 }
 
 // add never blocks: with a full channel the records are dropped and counted.
@@ -172,6 +183,11 @@ func (s *traceStore) add(recs ...traceRecord) {
 	}
 	if s.ch == nil {
 		s.write(recs)
+		return
+	}
+	s.closeMu.RLock()
+	defer s.closeMu.RUnlock()
+	if s.closed {
 		return
 	}
 	select {
