@@ -688,3 +688,11 @@ func validateRecord(r traceRecord) string {
 	}
 	return ""
 }
+
+// The relay oracle scripts may be absent from a checkout (the public tree);
+// then the relay half is skipped like it is without node.
+func TestRelayOracleMissingScriptIsAbsent(t *testing.T) {
+	if _, ok := relayOracle("no_such_oracle.mjs"); ok {
+		t.Fatal("a missing oracle script must count as absent")
+	}
+}
