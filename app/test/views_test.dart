@@ -17,8 +17,10 @@ class FakeSource implements HookSource {
   String get cliPath => '/opt/hook/shinphony-hook';
   @override
   Future<String> version() async => '0.1.0-test';
+  int screenCalls = 0;
   @override
   Future<ScreenStatus> screenStatus() async {
+    screenCalls++;
     if (oldHook) throw const CliUnsupported('usage: shinphony-hook [flags] init|status');
     if (failWith != null) throw Exception(failWith);
     return status;
@@ -48,12 +50,18 @@ class FakeHost implements ScreenHostControl {
   Future<void> setEnabled(bool on) async {
     if (failWith != null) throw ScreenHostFailure(failWith!);
     toggles.add(on);
+    final h = hostStatus;
+    if (h != null) hostStatus = status(enabled: on, screen: h.screenPermission, input: h.inputPermission);
   }
 
   String? failWith;
   int refreshes = 0;
+  ScreenStatus? hostStatus;
   @override
-  Future<void> refresh() async => refreshes++;
+  Future<ScreenStatus?> refresh() async {
+    refreshes++;
+    return hostStatus;
+  }
   final requests = <String>[];
   @override
   Future<void> requestScreenRecording() async => requests.add('screen');
@@ -265,5 +273,42 @@ void main() {
     expect(find.text('Update Hook to use this'), findsOneWidget);
     expect(find.text('0.1.0-test'), findsOneWidget);
     expect(find.textContaining('unexpected output'), findsNothing);
+  });
+
+  testWidgets('in-process host: the view uses its status, not the CLI', (t) async {
+    final host = FakeHost()..hostStatus = ScreenStatus.fromHost({
+      'v': 1, 'enabled': true, 'listening': true, 'port': 47310,
+      'permissions': {'screen': true, 'input': true}, 'desktop': 'active'});
+    final src = FakeSource(status(enabled: false, installed: false));
+    await pump(t, src, tab: 1, host: host);
+    // The CLI says off and not installed; the host's own word wins.
+    expect(find.text('Ready'), findsOneWidget);
+    expect(t.widget<Switch>(find.byType(Switch)).value, isTrue);
+  });
+
+  testWidgets('in-process host with an older Hook: still switchable, phone note shown', (t) async {
+    final host = FakeHost()..hostStatus = ScreenStatus.fromHost({
+      'v': 1, 'enabled': false, 'listening': false, 'port': 0,
+      'permissions': {'screen': true, 'input': true}, 'desktop': 'active'});
+    final src = FakeSource(status())..oldHook = true;
+    await pump(t, src, tab: 1, host: host);
+    expect(find.text('Update Hook to use this'), findsNothing);
+    expect(find.textContaining('Hook does not see this app'), findsNothing);
+    expect(find.textContaining('usage'), findsNothing);
+    expect(find.textContaining('update Hook'), findsOneWidget);
+    final sw = find.byType(Switch);
+    expect(t.widget<Switch>(sw).onChanged, isNotNull);
+    await t.tap(sw);
+    await t.pumpAndSettle();
+    expect(host.toggles, [true]);
+    expect(t.widget<Switch>(sw).value, isTrue);
+  });
+
+  testWidgets('a host that answers no status (older runner) falls back to the CLI', (t) async {
+    final host = FakeHost(); // refresh returns null
+    final src = FakeSource(status());
+    await pump(t, src, tab: 1, host: host);
+    expect(src.screenCalls, greaterThan(0));
+    expect(find.text('Ready'), findsOneWidget);
   });
 }

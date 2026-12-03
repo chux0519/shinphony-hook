@@ -1,8 +1,11 @@
 import 'package:flutter/services.dart';
 
+import 'models.dart';
+
 /// The channel the macOS / Windows runner answers when it links the screen
-/// host: `setEnabled(bool)` switches it, `refresh()` re-checks the grants and
-/// desktop and rewrites status.json. Both return null.
+/// host: `setEnabled(bool)` switches it (returns null); `refresh()` re-checks
+/// the grants and desktop, rewrites status.json and returns that status as a
+/// map (an older runner returns null).
 const screenHostChannelName = 'net.potafree.shinphony.hook/screen-host';
 
 class ScreenHostFailure implements Exception {
@@ -17,7 +20,9 @@ class ScreenHostFailure implements Exception {
 abstract interface class ScreenHostControl {
   bool get available;
   Future<void> setEnabled(bool on);
-  Future<void> refresh();
+
+  /// The host's own status, or null when it does not give one.
+  Future<ScreenStatus?> refresh();
 
   /// Ask macOS for the grant; this also lists the app in System Settings.
   /// Only ever sent from the user's own button.
@@ -32,7 +37,7 @@ class UnavailableScreenHost implements ScreenHostControl {
   @override
   Future<void> setEnabled(bool on) async {}
   @override
-  Future<void> refresh() async {}
+  Future<ScreenStatus?> refresh() async => null;
   @override
   Future<void> requestScreenRecording() async {}
   @override
@@ -69,7 +74,17 @@ class MethodChannelScreenHost implements ScreenHostControl {
   @override
   Future<void> setEnabled(bool on) => _call('setEnabled', on);
   @override
-  Future<void> refresh() => _call('refresh');
+  Future<ScreenStatus?> refresh() async {
+    if (!available) return null;
+    try {
+      final m = await _channel.invokeMethod<Object?>('refresh');
+      if (m is! Map) return null;
+      final s = ScreenStatus.fromHost(m);
+      return s.known ? s : null;
+    } on PlatformException catch (e) {
+      throw ScreenHostFailure(e.message ?? e.code);
+    }
+  }
   @override
   Future<void> requestScreenRecording() => _call('requestScreenRecording');
   @override

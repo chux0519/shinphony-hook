@@ -33,7 +33,7 @@ class RemoteScreenView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (model.screenUnsupported) {
+    if (model.screenUnsupported && !model.screenFromHost) {
       return ListView(padding: const EdgeInsets.all(Tok.xl), children: [
         const Text('Remote screen', style: Tok.pageTitle),
         const SizedBox(height: Tok.lg),
@@ -51,6 +51,13 @@ class RemoteScreenView extends StatelessWidget {
         if (model.screenError != null) ...[
           const SizedBox(height: Tok.lg),
           Text('Could not read the screen status: ${model.screenError}', style: Tok.secondary.copyWith(color: Tok.danger)),
+        ],
+        if (model.screenFromHost && model.screenUnsupported) ...[
+          const SizedBox(height: Tok.lg),
+          Text(
+            'Your phone can connect once you update Hook on this computer${model.version == null ? '' : ' (installed: ${model.version})'}.',
+            style: Tok.secondary.copyWith(color: Tok.warning),
+          ),
         ],
         if (model.hostError != null) ...[
           const SizedBox(height: Tok.lg),

@@ -22,6 +22,9 @@ class HookModel extends ChangeNotifier {
   bool screenUnsupported = false;
   bool pairingsUnsupported = false;
   String? hostError;
+
+  /// The screen status came from the host in this app, not from the CLI.
+  bool screenFromHost = false;
   String? pairingsError;
   String? retireError;
   bool loaded = false;
@@ -31,12 +34,20 @@ class HookModel extends ChangeNotifier {
   bool get hookInstalled => source != null;
 
   Future<void> refresh() async {
+    ScreenStatus? fromHost;
     if (host.available) {
       try {
-        await host.refresh(); // the user may have just granted something
-      } catch (_) {
-        // the CLI status below still tells what is known
+        // Re-checks the grants (the user may have just given one) and, from
+        // a current runner, answers with the host's own status.
+        fromHost = await host.refresh();
+      } catch (e) {
+        hostError = '$e';
       }
+    }
+    screenFromHost = fromHost != null;
+    if (fromHost != null) {
+      screen = fromHost;
+      screenError = null;
     }
     final s = source;
     if (s != null) {
@@ -45,15 +56,20 @@ class HookModel extends ChangeNotifier {
       } catch (_) {
         version = null;
       }
+      // With the host in this app the CLI's answer only tells whether this
+      // Hook can hand a phone over to it (`screen arm`).
       try {
-        screen = await s.screenStatus();
-        screenError = null;
+        final cli = await s.screenStatus();
+        if (!screenFromHost) {
+          screen = cli;
+          screenError = null;
+        }
         screenUnsupported = false;
       } on CliUnsupported {
-        screenError = null;
+        if (!screenFromHost) screenError = null;
         screenUnsupported = true;
       } catch (e) {
-        screenError = '$e';
+        if (!screenFromHost) screenError = '$e';
       }
       try {
         pairings = await s.pairings();
