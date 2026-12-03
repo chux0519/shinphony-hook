@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../hook_model.dart';
+import '../login_item.dart';
 import '../models.dart';
 import '../tokens.dart';
 
@@ -11,9 +14,49 @@ String shortTime(DateTime? t) {
   return '${l.year}-${two(l.month)}-${two(l.day)} ${two(l.hour)}:${two(l.minute)}';
 }
 
+/// macOS System Settings > General > Login Items.
+const macLoginItemsPane = 'x-apple.systempreferences:com.apple.LoginItems-Settings.extension';
+
 class StatusView extends StatelessWidget {
   final HookModel model;
-  const StatusView({super.key, required this.model});
+  final Future<void> Function(String url) openUrl;
+  const StatusView({super.key, required this.model, this.openUrl = _openWithSystem});
+
+  static Future<void> _openWithSystem(String url) async {
+    if (Platform.isMacOS) await Process.run('open', [url]);
+  }
+
+  Widget _login() {
+    final st = model.loginState;
+    return TokCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Expanded(child: Text('Open at login', style: Tok.body)),
+          Switch(
+            key: const Key('login-item'),
+            value: st == LoginItemState.on || st == LoginItemState.needsApproval,
+            onChanged: model.setOpenAtLogin,
+          ),
+        ]),
+        if (st == LoginItemState.needsApproval) ...[
+          const SizedBox(height: Tok.xs),
+          Row(children: [
+            const Expanded(
+                child: Text('Waiting for your approval in System Settings, Login Items.', style: Tok.caption)),
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: Tok.accent),
+              onPressed: () => openUrl(macLoginItemsPane),
+              child: const Text('Open Login Items'),
+            ),
+          ]),
+        ],
+        if (model.loginError != null) ...[
+          const SizedBox(height: Tok.xs),
+          Text(model.loginError!, style: Tok.caption.copyWith(color: Tok.danger)),
+        ],
+      ]),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -30,6 +73,10 @@ class StatusView extends StatelessWidget {
             Text(model.version ?? 'Unknown', style: Tok.secondary),
           ]),
         ),
+        if (model.login != null && model.loginState != LoginItemState.unsupported) ...[
+          const SectionLabel('This app'),
+          _login(),
+        ],
         const SectionLabel('Paired phones'),
         if (model.pairingsError != null)
           Text('Could not read pairings: ${model.pairingsError}', style: Tok.secondary.copyWith(color: Tok.danger))

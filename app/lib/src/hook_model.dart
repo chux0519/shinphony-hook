@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'hook_cli.dart';
+import 'login_item.dart';
 import 'models.dart';
 import 'screen_host.dart';
 
@@ -9,6 +10,9 @@ class HookModel extends ChangeNotifier {
   final HookSource? source;
   final ScreenHostControl host;
   final bool macos;
+  final LoginItem? login;
+  LoginItemState loginState = LoginItemState.unsupported;
+  String? loginError;
 
   String? version;
   ScreenStatus screen = const ScreenStatus();
@@ -18,7 +22,7 @@ class HookModel extends ChangeNotifier {
   String? pairingsError;
   bool loaded = false;
 
-  HookModel(this.source, {this.host = const UnavailableScreenHost(), this.macos = false});
+  HookModel(this.source, {this.host = const UnavailableScreenHost(), this.login, this.macos = false});
 
   bool get hookInstalled => source != null;
 
@@ -50,7 +54,28 @@ class HookModel extends ChangeNotifier {
         pairingsError = '$e';
       }
     }
+    final l = login;
+    if (l != null) {
+      try {
+        loginState = await l.status();
+      } catch (_) {
+        loginState = LoginItemState.unsupported;
+      }
+    }
     loaded = true;
+    notifyListeners();
+  }
+
+  Future<void> setOpenAtLogin(bool on) async {
+    final l = login;
+    if (l == null) return;
+    try {
+      await l.setEnabled(on);
+      loginError = null;
+      loginState = await l.status();
+    } catch (e) {
+      loginError = '$e';
+    }
     notifyListeners();
   }
 

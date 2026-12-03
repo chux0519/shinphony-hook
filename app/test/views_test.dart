@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shinphony_hook_app/src/app.dart';
 import 'package:shinphony_hook_app/src/hook_cli.dart';
 import 'package:shinphony_hook_app/src/hook_model.dart';
+import 'package:shinphony_hook_app/src/login_item.dart';
 import 'package:shinphony_hook_app/src/models.dart';
 import 'package:shinphony_hook_app/src/screen_host.dart';
 
@@ -41,6 +42,19 @@ class FakeHost implements ScreenHostControl {
   Future<void> refresh() async => refreshes++;
 }
 
+class FakeLogin implements LoginItem {
+  LoginItemState state;
+  final sets = <bool>[];
+  FakeLogin(this.state);
+  @override
+  Future<LoginItemState> status() async => state;
+  @override
+  Future<void> setEnabled(bool on) async {
+    sets.add(on);
+    state = on ? LoginItemState.on : LoginItemState.off;
+  }
+}
+
 ScreenStatus status({bool installed = true, bool running = true, bool enabled = true, bool screen = true,
         bool input = true, String desktop = 'active', List<int> ports = const [47310]}) =>
     ScreenStatus.fromJson({
@@ -48,8 +62,9 @@ ScreenStatus status({bool installed = true, bool running = true, bool enabled = 
       'permissions': {'screen': screen, 'input': input}, 'desktop': desktop, 'ports': ports,
     });
 
-Future<HookModel> pump(WidgetTester t, HookSource? src, {ScreenHostControl? host, bool macos = true, int tab = 0}) async {
-  final model = HookModel(src, host: host ?? const UnavailableScreenHost(), macos: macos);
+Future<HookModel> pump(WidgetTester t, HookSource? src,
+    {ScreenHostControl? host, LoginItem? login, bool macos = true, int tab = 0}) async {
+  final model = HookModel(src, host: host ?? const UnavailableScreenHost(), login: login, macos: macos);
   await model.refresh();
   t.view.physicalSize = const Size(900, 640);
   t.view.devicePixelRatio = 1;
@@ -138,5 +153,27 @@ void main() {
     await pump(t, FakeSource(status()), tab: 2);
     expect(find.text('/opt/hook/shinphony-hook'), findsOneWidget);
     expect(find.textContaining('Apache-2.0'), findsOneWidget);
+  });
+
+  testWidgets('status: open at login is off by default and switches on', (t) async {
+    final login = FakeLogin(LoginItemState.off);
+    await pump(t, FakeSource(status()), login: login);
+    expect(find.text('Open at login'), findsOneWidget);
+    final sw = find.byKey(const Key('login-item'));
+    expect(t.widget<Switch>(sw).value, isFalse);
+    await t.tap(sw);
+    await t.pumpAndSettle();
+    expect(login.sets, [true]);
+    expect(t.widget<Switch>(sw).value, isTrue);
+  });
+
+  testWidgets('status: login item waiting for approval on macOS', (t) async {
+    await pump(t, FakeSource(status()), login: FakeLogin(LoginItemState.needsApproval));
+    expect(find.textContaining('Login Items'), findsWidgets);
+  });
+
+  testWidgets('status: no login switch where unsupported', (t) async {
+    await pump(t, FakeSource(status()), login: FakeLogin(LoginItemState.unsupported));
+    expect(find.text('Open at login'), findsNothing);
   });
 }

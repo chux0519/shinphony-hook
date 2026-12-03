@@ -1,5 +1,6 @@
 import Cocoa
 import FlutterMacOS
+import ServiceManagement
 
 class MainFlutterWindow: NSWindow {
   override func awakeFromNib() {
@@ -13,7 +14,46 @@ class MainFlutterWindow: NSWindow {
     self.backgroundColor = NSColor(red: 0x10 / 255.0, green: 0x12 / 255.0, blue: 0x11 / 255.0, alpha: 1)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    LoginItemChannel.register(messenger: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
+  }
+}
+
+/// net.potafree.shinphony.hook/login-item: status() -> "enabled" |
+/// "notRegistered" | "requiresApproval" | "notFound" | "unsupported";
+/// setEnabled(bool) registers or unregisters the app (SMAppService, macOS 13+).
+enum LoginItemChannel {
+  static func register(messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "net.potafree.shinphony.hook/login-item", binaryMessenger: messenger)
+    channel.setMethodCallHandler { call, result in
+      guard #available(macOS 13.0, *) else {
+        result(call.method == "status" ? "unsupported" : FlutterError(code: "unsupported", message: "Needs macOS 13 or later", details: nil))
+        return
+      }
+      let service = SMAppService.mainApp
+      switch call.method {
+      case "status":
+        switch service.status {
+        case .enabled: result("enabled")
+        case .requiresApproval: result("requiresApproval")
+        case .notFound: result("notFound")
+        default: result("notRegistered")
+        }
+      case "setEnabled":
+        guard let on = call.arguments as? Bool else {
+          result(FlutterError(code: "bad-argument", message: "setEnabled takes a bool", details: nil))
+          return
+        }
+        do {
+          if on { try service.register() } else { try service.unregister() }
+          result(nil)
+        } catch {
+          result(FlutterError(code: "failed", message: error.localizedDescription, details: nil))
+        }
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
   }
 }
