@@ -40,6 +40,24 @@ class ScreenStatus {
     this.ports = const [],
   });
 
+  /// The in-process host's status: the schema of its status.json
+  /// (docs/screen-host.md). Being in this app, it is installed and running.
+  factory ScreenStatus.fromHost(Map<Object?, Object?> j) {
+    if (j['v'] != 1) return const ScreenStatus();
+    final perms = j['permissions'] is Map ? j['permissions'] as Map : const {};
+    final port = j['port'] is int ? j['port'] as int : 0;
+    return ScreenStatus(
+      known: true,
+      installed: true,
+      running: true,
+      enabled: _bool(j['enabled']),
+      screenPermission: _bool(perms['screen']),
+      inputPermission: _bool(perms['input']),
+      desktop: DesktopState.parse(j['desktop']),
+      ports: _bool(j['listening']) && port > 0 ? [port] : const [],
+    );
+  }
+
   factory ScreenStatus.fromJson(Map<String, dynamic> j) {
     if (j['v'] != 1) return const ScreenStatus();
     final perms = j['permissions'] is Map ? j['permissions'] as Map : const {};

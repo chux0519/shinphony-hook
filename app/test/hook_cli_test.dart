@@ -126,4 +126,18 @@ void main() {
     expect(HookCli('/x', runner: r.call).pairings(),
         throwsA(allOf(isA<CliFailure>(), isNot(isA<CliUnsupported>()))));
   });
+
+  test('an older Hook whose usage line follows other stderr lines is still CliUnsupported', () async {
+    final r = FakeRunner({
+      'screen status --json': ProcessResult(1, 1, '',
+          'state directory repaired: removed a stale lock\r\nusage: shinphony-hook [flags] init|status\r\n'),
+    });
+    expect(HookCli('/x', runner: r.call).screenStatus(), throwsA(isA<CliUnsupported>()));
+  });
+
+  test('usage mentioned inside an error is not an older Hook', () async {
+    final r = FakeRunner({'screen status --json': ProcessResult(1, 1, '', 'bad state: see usage: docs')});
+    expect(HookCli('/x', runner: r.call).screenStatus(),
+        throwsA(allOf(isA<CliFailure>(), isNot(isA<CliUnsupported>()))));
+  });
 }

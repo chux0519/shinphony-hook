@@ -27,4 +27,23 @@ void main() {
     expect(DesktopState.parse('none'), DesktopState.none);
     expect(DesktopState.parse('other'), DesktopState.unknown);
   });
+
+  test('the in-process host status (status.json schema)', () {
+    final s = ScreenStatus.fromHost({
+      'v': 1, 'pid': 42, 'startedAt': 1, 'enabled': true, 'listening': true, 'port': 47310,
+      'permissions': {'screen': true, 'input': false}, 'desktop': 'locked',
+    });
+    expect(s.known && s.installed && s.running && s.enabled, isTrue);
+    expect(s.screenPermission, isTrue);
+    expect(s.inputPermission, isFalse);
+    expect(s.desktop, DesktopState.locked);
+    expect(s.ports, [47310]);
+  });
+
+  test('a host not listening has no port; another version is unknown', () {
+    final s = ScreenStatus.fromHost({'v': 1, 'enabled': false, 'listening': false, 'port': 47310});
+    expect(s.ports, isEmpty);
+    expect(s.enabled, isFalse);
+    expect(ScreenStatus.fromHost({'v': 2, 'enabled': true}).known, isFalse);
+  });
 }

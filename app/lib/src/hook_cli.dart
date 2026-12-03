@@ -55,7 +55,10 @@ class HookCli implements HookSource {
     }
     if (r.exitCode != 0) {
       final err = '${r.stderr}'.trim();
-      if (err.startsWith('usage:')) throw CliUnsupported(err);
+      // Other notes (state directory repairs) may come before the usage line.
+      if (err.split(RegExp(r'\r?\n')).any((l) => l.trimLeft().startsWith('usage:'))) {
+        throw CliUnsupported(err);
+      }
       throw CliFailure(err.isEmpty ? '${args.first}: exit ${r.exitCode}' : err);
     }
     return '${r.stdout}';

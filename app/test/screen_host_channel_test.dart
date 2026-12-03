@@ -26,10 +26,11 @@ void main() {
     });
     final host = await MethodChannelScreenHost.connect();
     expect(host.available, isTrue);
+    expect(await host.refresh(), isNull); // an older runner answers null
     await host.setEnabled(true);
     await host.setEnabled(false);
     await host.refresh();
-    expect(calls.map((c) => '${c.method}:${c.arguments}'), ['refresh:null', 'setEnabled:true', 'setEnabled:false', 'refresh:null']);
+    expect(calls.map((c) => '${c.method}:${c.arguments}'), ['refresh:null', 'refresh:null', 'setEnabled:true', 'setEnabled:false', 'refresh:null']);
   });
 
   test('a host error surfaces as ScreenHostFailure', () async {
@@ -51,5 +52,20 @@ void main() {
     await host.requestScreenRecording();
     await host.requestAccessibility();
     expect(calls, ['refresh', 'requestScreenRecording', 'requestAccessibility']);
+  });
+
+  test('refresh returns the host status map', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'refresh') {
+        return {'v': 1, 'enabled': true, 'listening': true, 'port': 47311,
+          'permissions': {'screen': true, 'input': true}, 'desktop': 'active'};
+      }
+      return null;
+    });
+    final host = await MethodChannelScreenHost.connect();
+    final s = await host.refresh();
+    expect(s, isNotNull);
+    expect(s!.enabled, isTrue);
+    expect(s.ports, [47311]);
   });
 }
