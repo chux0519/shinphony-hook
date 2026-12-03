@@ -120,6 +120,23 @@ final class ScreenHostMethodsTests: XCTestCase {
     XCTAssertEqual(m.call("arm", arguments: ["token": "x"]), .notImplemented)
   }
 
+  func testStateDirectoryFromTheLaunchArgumentsComesFirst() {
+    let home = URL(fileURLWithPath: "/Users/example")
+    let env = ["SHINPHONY_HOOK_STATE_DIR": "/tmp/from-env"]
+    func dir(_ args: [String], _ env: [String: String] = env) -> String {
+      ScreenHostMethods.stateDirectory(arguments: args, environment: env, home: home).path
+    }
+    let app = "/Applications/Shinphony Hook.app/Contents/MacOS/Shinphony Hook"
+    XCTAssertEqual(dir([app, "--background", "--state-dir", "/tmp/from args"]), "/tmp/from args")
+    XCTAssertEqual(dir([app, "--state-dir=/tmp/inline"]), "/tmp/inline")
+    XCTAssertEqual(dir([app, "--state-dir", "relative"]), "/tmp/from-env", "only an absolute path counts")
+    XCTAssertEqual(dir([app, "--state-dir"]), "/tmp/from-env", "a missing value is ignored")
+    XCTAssertEqual(dir([app]), "/tmp/from-env")
+    XCTAssertEqual(dir([app], [:]), "/Users/example/.shinphony-agent")
+    XCTAssertEqual(dir(["--state-dir", "/tmp/not-an-option"], [:]), "/Users/example/.shinphony-agent",
+                   "the program path is never an option")
+  }
+
   func testStateDirectoryIsTheCLIDefaultUnlessOverridden() {
     let home = URL(fileURLWithPath: "/Users/example")
     XCTAssertEqual(ScreenHostMethods.stateDirectory(environment: [:], home: home).path,

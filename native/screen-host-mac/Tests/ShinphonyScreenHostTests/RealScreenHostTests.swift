@@ -111,6 +111,8 @@ final class RealScreenHostTests: XCTestCase {
   /// binary, SHINPHONY_SH_STATE_DIR = the running Hook App's state dir,
   /// SHINPHONY_SH_REAL_SECONDS): `screen arm --json` with the token on stdin,
   /// connect at 1080p, measure, then move the pointer a little and back.
+  /// SHINPHONY_SH_E2E_MAX_FPS / _MAX_BPS send Settings first (the protocol
+  /// default is 30 fps).
   func testScreenHostRealCLIEndToEnd() throws {
     let env = ProcessInfo.processInfo.environment
     guard let cli = env["SHINPHONY_SH_E2E_CLI"], let state = env["SHINPHONY_SH_STATE_DIR"],
@@ -151,6 +153,12 @@ final class RealScreenHostTests: XCTestCase {
       pump(0.002)
     }
     XCTAssertNotNil(firstFrameMs, "no frame: \(a.recorder.read { $0.statuses })")
+    let maxFps = env["SHINPHONY_SH_E2E_MAX_FPS"].flatMap(Int.init) ?? 0
+    let maxBps = env["SHINPHONY_SH_E2E_MAX_BPS"].flatMap(Int.init) ?? 0
+    if maxFps > 0 || maxBps > 0 {
+      a.client.sendSettings(preset: 0, maxBitsPerSecond: maxBps, maxFps: maxFps, maxWidth: 1920, maxHeight: 1080)
+      pump(1.0)
+    }
 
     let framesBefore = a.recorder.read { $0.frames }
     a.lock.lock(); let bytesBefore = a.bytesIn; let wireBefore = a.frames; a.arrivals = []; a.timings = []
@@ -179,7 +187,8 @@ final class RealScreenHostTests: XCTestCase {
     a.close()
     let stats = a.recorder.read { $0.stats.last }
     let summary = String(
-      format: "e2e: arm->ack %.0f ms (CLI process incl.), connect->first frame %.0f ms, %dx%d %@, " +
+      format: "e2e: settings fps \(maxFps) bps \(maxBps), arm->ack %.0f ms (CLI process incl.), " +
+        "connect->first frame %.0f ms, %dx%d %@, " +
         "%.1f fps decoded (%d on the wire) over %.1f s, %.2f Mbit/s, host target %@ kbit/s, " +
         "pointer moved %@ and back %@; %@",
       armMs, firstFrameMs ?? -1, size.0, size.1, a.codec.map { "\($0)" } ?? "?",

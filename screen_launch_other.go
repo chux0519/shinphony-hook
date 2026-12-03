@@ -7,6 +7,6 @@ package main
 
 func screenHostAppPath() (string, bool) { return "", false }
 
-func launchScreenHost() error { return errScreenHostUnsupported }
+func launchScreenHost(string) error { return errScreenHostUnsupported }
 
 func screenConsoleDesktop() string { return "none" }

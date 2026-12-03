@@ -93,7 +93,7 @@ func defaultScreenEnv(stateDir string) screenEnv {
 	return screenEnv{
 		stateDir:     stateDir,
 		appPath:      screenHostAppPath,
-		launch:       launchScreenHost,
+		launch:       func() error { return launchScreenHost(stateDir) },
 		desktop:      screenConsoleDesktop,
 		processStart: screenProcessStart,
 		ackWait:      5 * time.Second,

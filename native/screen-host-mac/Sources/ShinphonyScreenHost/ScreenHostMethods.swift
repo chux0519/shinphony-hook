@@ -51,6 +51,25 @@ public final class ScreenHostMethods {
 
   /// The Hook state dir: an absolute `SHINPHONY_HOOK_STATE_DIR`, else the
   /// CLI's default `--state-dir` (`~/.shinphony-agent`).
+  /// The Hook state dir: an absolute `--state-dir` in the launch arguments
+  /// (the CLI starts the app with its own), else the environment and the
+  /// default below.
+  public static func stateDirectory(arguments: [String],
+                                    environment: [String: String] = ProcessInfo.processInfo.environment,
+                                    home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+    var given: String?
+    var options = arguments.dropFirst().makeIterator()
+    while let arg = options.next() {
+      if arg == "--state-dir" {
+        given = options.next()
+      } else if arg.hasPrefix("--state-dir=") {
+        given = String(arg.dropFirst("--state-dir=".count))
+      }
+    }
+    if let given, given.hasPrefix("/") { return URL(fileURLWithPath: given, isDirectory: true) }
+    return stateDirectory(environment: environment, home: home)
+  }
+
   public static func stateDirectory(environment: [String: String] = ProcessInfo.processInfo.environment,
                                     home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
     if let dir = environment["SHINPHONY_HOOK_STATE_DIR"], dir.hasPrefix("/") {

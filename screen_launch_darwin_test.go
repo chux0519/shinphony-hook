@@ -156,24 +156,35 @@ func TestScreenHostAppPathIgnoresLinkedBundles(t *testing.T) {
 	}
 }
 
-func TestLaunchScreenHostOpensTheBundleInTheBackground(t *testing.T) {
+func TestLaunchScreenHostOpensTheInstalledAppByPath(t *testing.T) {
+	_, user := fakeAppRoots(t)
 	old := screenLaunchRun
 	t.Cleanup(func() { screenLaunchRun = old })
-	var ran []string
+	var ran [][]string
 	screenLaunchRun = func(name string, args ...string) ([]byte, error) {
-		ran = append([]string{name}, args...)
+		ran = append(ran, append([]string{name}, args...))
 		return nil, nil
 	}
-	if err := launchScreenHost(); err != nil {
+	state := "/tmp/hook state"
+	if err := launchScreenHost(state); err == nil {
+		t.Fatal("nothing installed: an error, and no open by bundle id that could wake a dev build")
+	}
+	if len(ran) != 0 {
+		t.Fatalf("ran %q without an installed app", ran)
+	}
+	writeFakeApp(t, t.TempDir(), "Shinphony Hook.app", screenHostBundleID) // a dev build elsewhere
+	installed := writeFakeApp(t, user, "Shinphony Hook.app", screenHostBundleID)
+	if err := launchScreenHost(state); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"/usr/bin/open", "-g", "-b", screenHostBundleID}; !reflect.DeepEqual(ran, want) {
+	want := [][]string{{"/usr/bin/open", "-g", "-a", installed, "--args", "--background", "--state-dir", state}}
+	if !reflect.DeepEqual(ran, want) {
 		t.Fatalf("ran %q, want %q", ran, want)
 	}
 	screenLaunchRun = func(string, ...string) ([]byte, error) {
 		return []byte("Unable to find application"), errors.New("exit status 1")
 	}
-	if err := launchScreenHost(); err == nil {
+	if err := launchScreenHost(state); err == nil {
 		t.Fatal("a failed open is an error")
 	}
 }
