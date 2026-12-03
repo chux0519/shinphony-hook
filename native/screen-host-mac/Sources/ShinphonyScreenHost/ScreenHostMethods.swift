@@ -4,7 +4,17 @@ import Foundation
 /// The Hook App's method channel (`net.potafree.shinphony.hook/screen-host`)
 /// without Flutter: the runner forwards each call here and maps the result.
 public final class ScreenHostMethods {
-  public enum Result: Equatable { case ok, notImplemented, badArguments }
+  public enum Result: Equatable {
+    case ok, notImplemented, badArguments
+    case status([String: Any])
+    public static func == (a: Result, b: Result) -> Bool {
+      switch (a, b) {
+      case (.ok, .ok), (.notImplemented, .notImplemented), (.badArguments, .badArguments): return true
+      case let (.status(x), .status(y)): return NSDictionary(dictionary: x) == NSDictionary(dictionary: y)
+      default: return false
+      }
+    }
+  }
 
   private let controller: ScreenHostController
   private let requestScreenRecording: () -> Void

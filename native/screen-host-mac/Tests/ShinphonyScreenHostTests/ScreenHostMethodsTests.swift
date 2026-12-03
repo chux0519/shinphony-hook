@@ -41,14 +41,51 @@ final class ScreenHostMethodsTests: XCTestCase {
     return (m, c)
   }
 
-  func testSetEnabledSwitchesTheHost() {
+  /// Every call answers with the host's status (the status.json schema), so
+  /// the app's own view never needs the CLI for the host inside it.
+  private func status(_ result: ScreenHostMethods.Result, file: StaticString = #filePath, line: UInt = #line)
+    -> [String: Any] {
+    guard case let .status(map) = result else {
+      XCTFail("expected a status, got \(result)", file: file, line: line)
+      return [:]
+    }
+    return map
+  }
+
+  func testSetEnabledSwitchesTheHostAndAnswersItsStatus() {
     let (m, c) = methods()
-    XCTAssertEqual(m.call("setEnabled", arguments: NSNumber(value: true)), .ok)
+    var s = status(m.call("setEnabled", arguments: NSNumber(value: true)))
     XCTAssertTrue(c.enabled)
     XCTAssertTrue(server.running)
-    XCTAssertEqual(m.call("setEnabled", arguments: NSNumber(value: false)), .ok)
+    XCTAssertEqual(s["enabled"] as? Bool, true)
+    XCTAssertEqual(s["listening"] as? Bool, true)
+    XCTAssertEqual(s["port"] as? Int, 47312)
+    s = status(m.call("setEnabled", arguments: NSNumber(value: false)))
     XCTAssertFalse(c.enabled)
     XCTAssertFalse(server.running)
+    XCTAssertEqual(s["enabled"] as? Bool, false)
+    XCTAssertEqual(s["listening"] as? Bool, false)
+    XCTAssertEqual(s["port"] as? Int, 0)
+  }
+
+  func testRefreshAnswersTheStatusFileSchema() throws {
+    let (m, _) = methods()
+    let s = status(m.call("refresh", arguments: nil))
+    XCTAssertEqual(Set(s.keys), ["v", "pid", "startedAt", "enabled", "listening", "port", "permissions", "desktop"])
+    XCTAssertEqual(s["v"] as? Int, 1)
+    XCTAssertEqual(s["pid"] as? Int, Int(getpid()))
+    XCTAssertEqual(s["permissions"] as? [String: Bool], ["screen": true, "input": false])
+    XCTAssertEqual(s["desktop"] as? String, "active")
+    let file = try JSONSerialization.jsonObject(
+      with: Data(contentsOf: state.appendingPathComponent("screen-host/status.json"))) as? [String: Any]
+    XCTAssertEqual(file.map { NSDictionary(dictionary: $0) }, NSDictionary(dictionary: s), "the same map as the file")
+  }
+
+  func testStatusIsAnsweredEvenWithoutAStateDir() throws {
+    try FileManager.default.removeItem(at: state)
+    let (m, _) = methods()
+    let s = status(m.call("refresh", arguments: nil))
+    XCTAssertEqual(s["v"] as? Int, 1, "the app still sees its own host when Hook is not installed")
   }
 
   func testSetEnabledNeedsABool() {
@@ -62,10 +99,10 @@ final class ScreenHostMethodsTests: XCTestCase {
 
   func testRefreshRewritesTheStatus() throws {
     let (m, _) = methods()
-    let status = state.appendingPathComponent("screen-host/status.json")
-    try FileManager.default.removeItem(at: status)
-    XCTAssertEqual(m.call("refresh", arguments: nil), .ok)
-    XCTAssertTrue(FileManager.default.fileExists(atPath: status.path))
+    let file = state.appendingPathComponent("screen-host/status.json")
+    try FileManager.default.removeItem(at: file)
+    _ = status(m.call("refresh", arguments: nil))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
   }
 
   func testPermissionRequestsOnlyOnTheirOwnCall() {
@@ -73,8 +110,8 @@ final class ScreenHostMethodsTests: XCTestCase {
     _ = m.call("setEnabled", arguments: NSNumber(value: true))
     _ = m.call("refresh", arguments: nil)
     XCTAssertEqual(asked, [], "switching on never prompts")
-    XCTAssertEqual(m.call("requestScreenRecording", arguments: nil), .ok)
-    XCTAssertEqual(m.call("requestAccessibility", arguments: nil), .ok)
+    XCTAssertEqual(status(m.call("requestScreenRecording", arguments: nil))["v"] as? Int, 1)
+    XCTAssertEqual(status(m.call("requestAccessibility", arguments: nil))["v"] as? Int, 1)
     XCTAssertEqual(asked, ["screen", "input"])
   }
 
