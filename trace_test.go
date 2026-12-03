@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -25,9 +26,9 @@ func TestTraceReasonsMatchSchema(t *testing.T) {
 	}
 	var schema struct {
 		Reasons struct {
-			Hook     map[string][]string `json:"hook"`
-			Relay    map[string][]string `json:"relay"`
-			App      map[string][]string `json:"app"`
+			Hook  map[string][]string `json:"hook"`
+			Relay map[string][]string `json:"relay"`
+			App   map[string][]string `json:"app"`
 		} `json:"x-reasons"`
 	}
 	if err = json.Unmarshal(raw, &schema); err != nil {
@@ -456,4 +457,34 @@ func TestTraceSchemaUnlockCodesDocumented(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The daemon closes the ring on shutdown while goroutines it does not wait for
+// (the Rex status watcher) may still trace: a late record is dropped, never a
+// send on the closed channel.
+func TestTraceStoreAddDuringAndAfterCloseIsDropped(t *testing.T) {
+	s := openTraceStore(t.TempDir())
+	now := time.Now()
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for g := 0; g < 4; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for n := 0; ; n++ {
+				select {
+				case <-stop:
+					return
+				default:
+					s.add(traceRec(now, n))
+				}
+			}
+		}()
+	}
+	time.Sleep(10 * time.Millisecond)
+	s.close()
+	s.add(traceRec(now, -1))
+	close(stop)
+	wg.Wait()
+	s.close() // a second close is harmless too
 }
