@@ -1,0 +1,102 @@
+# Public CI: no secrets, nothing is signed or published here.
+#   scrub  - the scrub gate on the tree and on the pushed commit messages
+#   test   - go vet and the short test suite (race detector on)
+#   build  - the six release targets with the release flags (tool/bundle.sh)
+#   corpora - the generated scenario corpora and recorded lab runs (slow, no race)
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SLOW_TESTS: TestGeneratedScenarios|TestGeneratedLessons|TestGeneratedResolved$|TestLabReplayRecorded
+
+jobs:
+  scrub:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Scrub tests
+        run: python3 tool/test_scrub_public.py
+      - name: Scrub the tree
+        run: python3 tool/scrub_public.py .
+      - name: Scrub the commit messages
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$EVENT" == pull_request ]]; then
+            range="$PR_BASE..$PR_HEAD"
+          elif [[ "$EVENT" == push && -n "$BEFORE" && "$BEFORE" != 0000000000000000000000000000000000000000 ]] \
+              && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            range="$BEFORE..$GITHUB_SHA"
+          else
+            range="origin/main..$GITHUB_SHA"
+          fi
+          python3 tool/scrub_public.py --commits "$range" .
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      # The relay oracle (tool/relay_replay.mjs) needs node:sqlite.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Toolchain matches go.mod
+        run: |
+          want=go$(sed -n 's/^go //p' go.mod)
+          got=$(go env GOVERSION)
+          [[ "$got" == "$want" ]] || { echo "::error::CI Go $got, go.mod pins $want"; exit 1; }
+      - name: go vet
+        run: go vet ./...
+      - name: go test (short)
+        run: go test -short -race -timeout 900s -skip "$SLOW_TESTS" ./...
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build the six release targets
+        run: bash tool/bundle.sh "$RUNNER_TEMP/bundle"
+      - name: Manifest
+        run: cat "$RUNNER_TEMP/bundle/manifest.json"
+
+  corpora:
+    # Slow (about ten minutes): on main and on demand, not on every branch push.
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Generated corpora and recorded lab runs
+        run: go test -timeout 1800s -run "$SLOW_TESTS" .
