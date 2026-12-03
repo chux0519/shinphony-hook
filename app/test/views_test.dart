@@ -24,6 +24,15 @@ class FakeSource implements HookSource {
 
   @override
   Future<List<Pairing>> pairings() async => list;
+
+  final retired = <String>[];
+  String? retireFails;
+  @override
+  Future<void> retirePairing(String profile) async {
+    if (retireFails != null) throw Exception(retireFails);
+    retired.add(profile);
+    list = list.where((p) => p.profile != profile).toList();
+  }
 }
 
 class FakeHost implements ScreenHostControl {
@@ -175,5 +184,42 @@ void main() {
   testWidgets('status: no login switch where unsupported', (t) async {
     await pump(t, FakeSource(status()), login: FakeLogin(LoginItemState.unsupported));
     expect(find.text('Open at login'), findsNothing);
+  });
+
+  Pairing phone(String name) => Pairing.fromJson({'profile': name, 'lane': 'relay', 'created': '2026-11-30T10:00:00Z'});
+
+  testWidgets('retire asks first; cancel keeps the pairing', (t) async {
+    final src = FakeSource(status(), [phone('phone-a'), phone('phone-b')]);
+    await pump(t, src);
+    await t.tap(find.byKey(const Key('retire-phone-a')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Retire phone-a?'), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(src.retired, isEmpty);
+    expect(find.text('phone-a'), findsOneWidget);
+  });
+
+  testWidgets('retire after confirming removes the phone from the list', (t) async {
+    final src = FakeSource(status(), [phone('phone-a'), phone('phone-b')]);
+    await pump(t, src);
+    await t.tap(find.byKey(const Key('retire-phone-a')));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(TextButton, 'Retire'));
+    await t.pumpAndSettle();
+    expect(src.retired, ['phone-a']);
+    expect(find.text('phone-a'), findsNothing);
+    expect(find.text('phone-b'), findsOneWidget);
+  });
+
+  testWidgets('a failed retire is shown and the list stays', (t) async {
+    final src = FakeSource(status(), [phone('phone-a')])..retireFails = 'unknown_profile';
+    await pump(t, src);
+    await t.tap(find.byKey(const Key('retire-phone-a')));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(TextButton, 'Retire'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('unknown_profile'), findsOneWidget);
+    expect(find.text('phone-a'), findsOneWidget);
   });
 }

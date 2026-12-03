@@ -78,6 +78,11 @@ class StatusView extends StatelessWidget {
           _login(),
         ],
         const SectionLabel('Paired phones'),
+        if (model.retireError != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: Tok.sm),
+            child: Text(model.retireError!, style: Tok.secondary.copyWith(color: Tok.danger)),
+          ),
         if (model.pairingsError != null)
           Text('Could not read pairings: ${model.pairingsError}', style: Tok.secondary.copyWith(color: Tok.danger))
         else if (model.pairings.isEmpty)
@@ -87,7 +92,7 @@ class StatusView extends StatelessWidget {
             child: Column(children: [
               for (final (i, p) in model.pairings.indexed) ...[
                 if (i > 0) const Divider(height: Tok.xl),
-                _pairing(p),
+                _pairing(context, p),
               ],
             ]),
           ),
@@ -95,7 +100,33 @@ class StatusView extends StatelessWidget {
     );
   }
 
-  Widget _pairing(Pairing p) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+  Future<void> _confirmRetire(BuildContext context, Pairing p) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: Tok.raised,
+        title: Text('Retire ${p.profile}?', style: Tok.title),
+        content: const Text(
+            'This phone stops getting notifications and sessions from this computer until it pairs again.',
+            style: Tok.secondary),
+        actions: [
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: Tok.text2),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: Tok.danger),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Retire'),
+          ),
+        ],
+      ),
+    );
+    if (yes == true) await model.retirePairing(p.profile);
+  }
+
+  Widget _pairing(BuildContext context, Pairing p) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(p.profile, style: Tok.body),
@@ -105,5 +136,12 @@ class StatusView extends StatelessWidget {
           ]),
         ),
         if (p.lastCode != null) Text('Last: ${p.lastCode} ${shortTime(p.lastAt)}', style: Tok.secondary),
+        const SizedBox(width: Tok.sm),
+        TextButton(
+          key: Key('retire-${p.profile}'),
+          style: TextButton.styleFrom(foregroundColor: Tok.text2),
+          onPressed: () => _confirmRetire(context, p),
+          child: const Text('Retire…'),
+        ),
       ]);
 }

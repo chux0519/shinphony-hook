@@ -6,7 +6,8 @@ desktop keep using the `shinphony-hook` command line.
 
 Views:
 
-- **Status**: Hook version, paired phones with their last delivery, and
+- **Status**: Hook version, paired phones with their last delivery (each can
+  be retired after a confirmation: `pairings --retire-profile`), and
   *Open at login* (opt-in).
 - **Remote screen**: the switch, the two grants (Screen Recording and
   Accessibility, with System Settings links on macOS), the desktop state and
@@ -58,7 +59,7 @@ again once the signed build replaces a local one.
 ## How the app finds the Hook CLI
 
 The app reads Hook only through the CLI's JSON commands (`version`,
-`screen status --json`, `pairings --json`), never Hook's private files. It
+`screen status --json`, `pairings --json`, `pairings --retire-profile`), never Hook's private files. It
 uses the first of:
 
 1. `SHINPHONY_HOOK_CLI` (absolute path), for development;
