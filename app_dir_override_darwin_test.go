@@ -4,7 +4,6 @@ package main
 
 import (
 	"bytes"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -77,14 +76,5 @@ func TestAppCLIRefusesAnInvalidOverride(t *testing.T) {
 		if err := appCLI(dir, []string{mode, "--json"}, &out); err == nil || !strings.Contains(out.String(), "app_dir_invalid") {
 			t.Fatalf("%s: %v %s", mode, err, out.String())
 		}
-	}
-}
-
-// The scratch quit only ends a process whose executable lies inside the
-// override directory (here: this test process, which does not).
-func TestQuitScratchAppRefusesOtherProcesses(t *testing.T) {
-	scratch := privateTemp(t)
-	if err := quitScratchApp(os.Getpid(), scratch, privateTemp(t)); err == nil || err.Error() != "not the scratch app" {
-		t.Fatalf("quit = %v", err)
 	}
 }

@@ -126,8 +126,11 @@ replaces itself:
   (`<dir>/Shinphony Hook.app`; Windows `<dir>\Shinphony Hook\`). It must be an
   existing directory, not a symlink; anything else is refused
   (`app_dir_invalid`), never a fallback to the real location. On macOS the app
-  is then opened as a separate instance (`open -n`) and quit by its own
-  process, because the user's app may run with the same bundle id.
+  is then opened as a separate instance (`open -n`).
+- Quitting before a swap (macOS) targets only the instance launched from the
+  bundle being replaced (`NSRunningApplication.terminate` for the running apps
+  whose bundle resolves to that path); another copy with the same bundle id
+  keeps running.
 
 *Update now* in the app updates Hook first (verified as above), then starts
 `app update` detached; the app quits, restarts on the new release and shows the
