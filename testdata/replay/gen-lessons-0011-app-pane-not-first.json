@@ -1,0 +1,395 @@
+{
+  "v": 1,
+  "name": "gen-lessons-0011-app-pane-not-first",
+  "note": "Shrunk from gen-lessons-v1 seed 11 (12 to 1 inputs), keeping: tap 0 (notification) opens hc t4, not the first pane t2",
+  "created": "2026-11-19T18:30:00Z",
+  "window": {
+    "from": "2026-11-19T10:03:50Z",
+    "to": "2026-11-19T10:03:50Z"
+  },
+  "pairing": "private",
+  "world": {
+    "hc": {
+      "terminals": [
+        {
+          "address": "t2",
+          "name": "claude-notes",
+          "createdMs": 1763540000000
+        },
+        {
+          "address": "t3",
+          "name": "sk-i3",
+          "createdMs": 1763540000000,
+          "parent": "t2"
+        },
+        {
+          "address": "t4",
+          "name": "sk-i4",
+          "createdMs": 1763540000000,
+          "parent": "t2"
+        }
+      ]
+    },
+    "pairings": [
+      {
+        "profile": "ssh-pair-now",
+        "host": "3b5917b0b5cc",
+        "hostId": "mac-11-now",
+        "pairing": "private",
+        "stale": false,
+        "fate": "current"
+      }
+    ],
+    "app": {
+      "hosts": [
+        "3b5917b0b5cc"
+      ],
+      "liveActivity": "3b5917b0b5cc"
+    }
+  },
+  "hook": [
+    {
+      "v": 1,
+      "at": "2026-11-19T10:03:50Z",
+      "layer": "hook",
+      "event": "f3900fc0e35eebe2cb2c6fd4294eeeb1fb150cdc04f62066120b228be7a1f2f9",
+      "session": "baf92a0c4da64c8ff23e87dc89788f36",
+      "step": "input",
+      "outcome": "ok",
+      "data": {
+        "event": {
+          "agent": "claude",
+          "kind": "session_start",
+          "mux": "hc",
+          "project": "notes",
+          "session": "baf92a0c4da64c8ff23e87dc89788f36",
+          "source": {
+            "agent": "claude",
+            "hcAddress": "t4",
+            "hcSession": "default",
+            "hcSocket": "<home>/c.sock",
+            "parentPid": 4242,
+            "thread": "0000000b-0000-4000-8000-000000000002"
+          }
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:03:50Z",
+      "layer": "hook",
+      "event": "f3900fc0e35eebe2cb2c6fd4294eeeb1fb150cdc04f62066120b228be7a1f2f9",
+      "session": "baf92a0c4da64c8ff23e87dc89788f36",
+      "step": "deliver",
+      "outcome": "ok",
+      "reason": "deliver.accepted",
+      "data": {
+        "at": 1795082630000,
+        "attempt": 1,
+        "code": "accepted",
+        "host": "3b5917b0b5cc",
+        "pairing": "private",
+        "push": {
+          "category": "session_started",
+          "details": {
+            "agent": "claude",
+            "category": "session_started",
+            "project": "notes",
+            "route": {
+              "agent": "claude",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "multiplexer": "hc",
+              "parent": "t2",
+              "parentTitle": "claude-notes",
+              "route": "f3900fc0e35eebe2cb2c6fd4294eeeb1fb150cdc04f62066120b228be7a1f2f9",
+              "session": "sk-i4",
+              "thread": "0000000b-0000-4000-8000-000000000002",
+              "title": "sk-i4",
+              "version": 1,
+              "window": "t4"
+            },
+            "session": "baf92a0c4da64c8ff23e87dc89788f36",
+            "visibility": "silent"
+          },
+          "eventId": "f3900fc0e35eebe2cb2c6fd4294eeeb1fb150cdc04f62066120b228be7a1f2f9",
+          "liveActivityRoute": {
+            "agent": "claude",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "multiplexer": "hc",
+            "parent": "t2",
+            "parentTitle": "claude-notes",
+            "route": "f3900fc0e35eebe2cb2c6fd4294eeeb1fb150cdc04f62066120b228be7a1f2f9",
+            "session": "sk-i4",
+            "thread": "0000000b-0000-4000-8000-000000000002",
+            "title": "sk-i4",
+            "version": 1,
+            "window": "t4"
+          },
+          "silent": true,
+          "status": "completed"
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:03:50Z",
+      "layer": "relay",
+      "event": "f3900fc0e35eebe2cb2c6fd4294eeeb1fb150cdc04f62066120b228be7a1f2f9",
+      "session": "baf92a0c4da64c8ff23e87dc89788f36",
+      "step": "accept",
+      "outcome": "ok",
+      "data": {
+        "host": "3b5917b0b5cc",
+        "status": 202
+      }
+    }
+  ],
+  "app": [],
+  "seed": 11,
+  "scenario": {
+    "gen": "gen-lessons-v1",
+    "seed": 11,
+    "agents": [
+      {
+        "thread": "0000000b-0000-4000-8000-000000000000",
+        "session": "0bc15085da8fa37d3bcf6750c50e6f80",
+        "project": "notes",
+        "address": "t2",
+        "name": "claude-notes"
+      },
+      {
+        "thread": "0000000b-0000-4000-8000-000000000001",
+        "session": "505f49fceee584bef2d7901619c138b2",
+        "project": "notes",
+        "address": "t3",
+        "name": "sk-i3",
+        "parent": "t2"
+      },
+      {
+        "thread": "0000000b-0000-4000-8000-000000000002",
+        "session": "baf92a0c4da64c8ff23e87dc89788f36",
+        "project": "notes",
+        "address": "t4",
+        "name": "sk-i4",
+        "parent": "t2"
+      }
+    ],
+    "pairings": [
+      {
+        "profile": "ssh-pair-now",
+        "host": "3b5917b0b5cc",
+        "hostId": "mac-11-now",
+        "pairing": "private",
+        "stale": false,
+        "fate": "current"
+      }
+    ],
+    "follow": "3b5917b0b5cc",
+    "inputs": [
+      {
+        "at": "2026-11-19T10:03:50Z",
+        "agent": 2,
+        "kind": "session_start"
+      }
+    ],
+    "taps": [
+      {
+        "at": "2026-11-19T10:03:50.5Z",
+        "source": "notification",
+        "host": "3b5917b0b5cc",
+        "input": 0
+      }
+    ]
+  },
+  "taps": [
+    {
+      "at": "2026-11-19T10:03:50.5Z",
+      "source": "notification",
+      "host": "3b5917b0b5cc",
+      "input": 0,
+      "event": "f3900fc0e35eebe2cb2c6fd4294eeeb1fb150cdc04f62066120b228be7a1f2f9"
+    }
+  ],
+  "steps": [
+    {
+      "input": 0,
+      "at": "2026-11-19T10:03:50Z",
+      "sessions": {},
+      "inventory": {
+        "schema": 1,
+        "generatedAt": 1795082630,
+        "host": "",
+        "conversations": [
+          {
+            "id": "c_1df558b3f35c43a3",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "claude-notes",
+            "directory": "/work/notes",
+            "agent": null,
+            "kind": "shell",
+            "state": "idle",
+            "stateSource": "none",
+            "since": 1763540000,
+            "message": "",
+            "route": {
+              "version": 1,
+              "agent": "",
+              "thread": "",
+              "title": "claude-notes",
+              "multiplexer": "hc",
+              "session": "claude-notes",
+              "window": "t2",
+              "route": "",
+              "binary": ""
+            }
+          },
+          {
+            "id": "c_5f95c3cde5f5defe",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "sk-i3",
+            "directory": "/work/notes",
+            "agent": null,
+            "kind": "shell",
+            "state": "idle",
+            "stateSource": "none",
+            "since": 1763540000,
+            "message": "",
+            "parent": "c_1df558b3f35c43a3",
+            "route": {
+              "version": 1,
+              "agent": "",
+              "thread": "",
+              "title": "sk-i3",
+              "multiplexer": "hc",
+              "session": "sk-i3",
+              "window": "t3",
+              "route": "",
+              "binary": "",
+              "parent": "t2",
+              "parentTitle": "claude-notes"
+            }
+          },
+          {
+            "id": "c_d5cf7a7395180418",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "sk-i4",
+            "directory": "/work/notes",
+            "agent": "claude",
+            "kind": "agent",
+            "state": "idle",
+            "stateSource": "hook",
+            "since": 1795082630,
+            "message": "",
+            "parent": "c_1df558b3f35c43a3",
+            "route": {
+              "version": 1,
+              "agent": "claude",
+              "thread": "0000000b-0000-4000-8000-000000000002",
+              "title": "sk-i4",
+              "multiplexer": "hc",
+              "session": "sk-i4",
+              "window": "t4",
+              "route": "",
+              "binary": "",
+              "parent": "t2",
+              "parentTitle": "claude-notes"
+            }
+          }
+        ],
+        "errors": []
+      },
+      "kinds": [
+        {
+          "multiplexer": "hc",
+          "window": "t2",
+          "kind": "shell"
+        },
+        {
+          "multiplexer": "hc",
+          "window": "t3",
+          "kind": "shell"
+        },
+        {
+          "multiplexer": "hc",
+          "window": "t4",
+          "kind": "agent"
+        }
+      ],
+      "rows": [
+        "baf92a0c4da64c8ff23e87dc89788f36"
+      ],
+      "live": {
+        "shows": null
+      }
+    }
+  ],
+  "expect": {
+    "fixed": "ShinphonyHook trace-findings (F1b, F2)",
+    "pushes": [
+      {
+        "input": 0,
+        "host": "3b5917b0b5cc",
+        "session": "baf92a0c4da64c8ff23e87dc89788f36",
+        "category": "session_started",
+        "route": {
+          "multiplexer": "hc",
+          "window": "t4"
+        }
+      }
+    ],
+    "rules": [
+      "d11",
+      "one_pane_per_session"
+    ],
+    "taps": [
+      {
+        "tap": 0,
+        "push": 0,
+        "pane": {
+          "multiplexer": "hc",
+          "window": "t4"
+        }
+      }
+    ],
+    "rows": [
+      {
+        "session": "baf92a0c4da64c8ff23e87dc89788f36"
+      }
+    ],
+    "liveActivity": [
+      {
+        "input": 0,
+        "shows": null
+      }
+    ],
+    "kinds": [
+      {
+        "multiplexer": "hc",
+        "window": "t2",
+        "kind": "agent"
+      },
+      {
+        "multiplexer": "hc",
+        "window": "t3",
+        "kind": "agent"
+      },
+      {
+        "multiplexer": "hc",
+        "window": "t4",
+        "kind": "agent"
+      }
+    ]
+  }
+}

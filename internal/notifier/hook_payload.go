@@ -18,6 +18,10 @@ type HookInfo struct {
 	Reply   string
 	Message string
 	Tool    string
+	// Turn and ToolUse identify the turn and the tool call (codex: turn_id on
+	// every turn event, tool_use_id on PreToolUse/PostToolUse but not on
+	// PermissionRequest, 0.169).
+	Turn, ToolUse string
 	// Command is the tool input: its "command" for shell tools, else compact JSON.
 	Command string
 	Active  bool
@@ -101,11 +105,13 @@ func ParseHook(raw []byte) (HookInfo, bool) {
 		Tool    string          `json:"tool_name"`
 		Input   json.RawMessage `json:"tool_input"`
 		Active  bool            `json:"stop_hook_active"`
+		Turn    string          `json:"turn_id"`
+		ToolUse string          `json:"tool_use_id"`
 	}
 	if json.Unmarshal(raw, &p) != nil || p.Event == "" || p.Session == "" || len(p.Session) > 512 {
 		return HookInfo{}, false
 	}
-	h := HookInfo{Event: p.Event, Session: p.Session, Cwd: p.Cwd, Kind: p.Kind, Prompt: p.Prompt, Reply: p.Reply, Message: p.Message, Tool: p.Tool, Active: p.Active}
+	h := HookInfo{Event: p.Event, Session: p.Session, Cwd: p.Cwd, Kind: p.Kind, Prompt: p.Prompt, Reply: p.Reply, Message: p.Message, Tool: p.Tool, Active: p.Active, Turn: p.Turn, ToolUse: p.ToolUse}
 	if QuestionTool(p.Tool) {
 		h.Questions = parseQuestions(p.Input)
 	}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +23,8 @@ type fakeHc struct {
 	terminal   hcTerminal
 	extra      map[string]hcTerminal
 	silent     map[string]bool
+	// gone: terminal.get answers unknown_terminal (a route capture fails).
+	gone map[string]bool
 	raw        string
 	generation int
 	calls      []string
@@ -81,13 +84,20 @@ func fakeHcCore(t *testing.T) (string, *fakeHc) {
 					switch req.Method {
 					case "hello":
 						result = map[string]any{"generation": f.generation, "core": map[string]string{"id": f.core}, "methods": []string{"terminal.get", "terminal.attach"}, "new_field": true}
+					case "terminal.list":
+						all := []hcTerminal{f.terminal}
+						for _, t := range f.extra {
+							all = append(all, t)
+						}
+						sort.Slice(all, func(i, j int) bool { return all[i].Address < all[j].Address })
+						result = map[string]any{"terminals": all}
 					case "terminal.get":
 						var p struct {
 							Terminal string `json:"terminal"`
 						}
 						json.Unmarshal(req.Params, &p)
 						silent = f.silent[p.Terminal]
-						if t, ok := f.lookup(p.Terminal); ok {
+						if t, ok := f.lookup(p.Terminal); ok && !f.gone[p.Terminal] {
 							result = t
 						}
 					}
@@ -143,7 +153,7 @@ func TestHcCaptureParentConversation(t *testing.T) {
 	f.terminal.Parent = "t2"
 	f.extra = map[string]hcTerminal{"t2": {Address: "t2", State: "live", CreatedMS: 456, PID: os.Getpid(),
 		Labels: map[string]any{"where": "Shinphony / 1"}, Status: map[string]any{"app": "claude-code", "state": "done"},
-		Foreground: map[string]any{"argv": []any{"claude", "--resume"}, "cwd": "/Volumes/ZT/repos/Shinphony", "name": "2.1.321"}}}
+		Foreground: map[string]any{"argv": []any{"claude", "--resume"}, "cwd": "/Users/me/repos/app", "name": "2.1.321"}}}
 	f.mu.Unlock()
 	c := captureFakeHc(t, socket)
 	if c.Hc.Parent != "t2" || c.Hc.ParentTitle != "Claude Code — Shinphony" || c.Hc.Space != "Shinphony" {
@@ -175,7 +185,7 @@ func TestHcTitleRules(t *testing.T) {
 		"app and space":         {hcTerminal{Address: "t1", Labels: where, Status: map[string]any{"app": "claude-code"}}, "Claude Code — repos / deep", "repos / deep"},
 		"claude label":          {hcTerminal{Address: "t1", Labels: map[string]any{"where": "Shinphony / 1"}, Status: map[string]any{"app": "claude"}}, "Claude Code — Shinphony", "Shinphony"},
 		"app without space":     {hcTerminal{Address: "t1", Status: map[string]any{"app": "pi"}}, "pi", ""},
-		"program and folder":    {hcTerminal{Address: "t1", Foreground: map[string]any{"argv": []any{"/opt/homebrew/bin/zsh"}, "cwd": "/Volumes/ZT/repos/Shinphony"}}, "zsh · Shinphony", ""},
+		"program and folder":    {hcTerminal{Address: "t1", Foreground: map[string]any{"argv": []any{"/opt/homebrew/bin/zsh"}, "cwd": "/Users/me/repos/app"}}, "zsh · app", ""},
 		"program name fallback": {hcTerminal{Address: "t1", Cwd: "/tmp", Foreground: map[string]any{"name": "node"}}, "node · tmp", ""},
 		"folder only":           {hcTerminal{Address: "t1", Cwd: `C:\Users\pi\work`}, "work", ""},
 		"address":               {hcTerminal{Address: "t1"}, "t1", ""},

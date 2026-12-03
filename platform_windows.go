@@ -10,11 +10,13 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"unsafe"
 
 	"github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
+	"net.potafree/shinphony/hook/internal/winacl"
 )
 
 // Elevated SSH tokens can otherwise create SQLite files owned by Administrators.
@@ -44,7 +46,7 @@ func attributes() (*windows.SecurityAttributes, error) {
 	if err != nil {
 		return nil, err
 	}
-	sd, err := windows.SecurityDescriptorFromString("O:" + sid.String() + "D:P(A;OICI;FA;;;" + sid.String() + ")")
+	sd, err := winacl.Descriptor(sid, true)
 	if err != nil {
 		return nil, err
 	}
@@ -78,17 +80,7 @@ func noReparse(path string) error {
 // take ownership of anything anyway. A standard user's path must stay owned by
 // the user, and SYSTEM or another account never passes.
 func windowsPrivateOwnerAccepted(owner, account *windows.SID, administrator bool) bool {
-	if owner == nil || account == nil {
-		return false
-	}
-	if owner.Equals(account) {
-		return true
-	}
-	if !administrator {
-		return false
-	}
-	administrators, err := windowsAdministratorsSID()
-	return err == nil && owner.Equals(administrators)
+	return winacl.OwnerAccepted(owner, account, administrator)
 }
 
 // windowsAdoptPrivateOwner hands a path back to this account when an elevated
@@ -98,28 +90,151 @@ func windowsPrivateOwnerAccepted(owner, account *windows.SID, administrator bool
 // A refusal is not an error: the owner rule already accepted the path and the
 // DACL stays this account's.
 func windowsAdoptPrivateOwner(path string, account *windows.SID) {
-	var token windows.Token
-	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY|windows.TOKEN_ADJUST_PRIVILEGES, &token); err != nil {
-		return
-	}
-	defer token.Close()
-	name, err := windows.UTF16PtrFromString("SeRestorePrivilege")
-	if err != nil {
-		return
-	}
-	var luid windows.LUID
-	if err = windows.LookupPrivilegeValue(nil, name, &luid); err != nil {
-		return
-	}
-	enable := windows.Tokenprivileges{PrivilegeCount: 1, Privileges: [1]windows.LUIDAndAttributes{{Luid: luid, Attributes: windows.SE_PRIVILEGE_ENABLED}}}
-	var previous windows.Tokenprivileges
-	if err = windows.AdjustTokenPrivileges(token, false, &enable, 0, &previous, nil); err != nil {
-		return
-	}
-	defer func() { _ = windows.AdjustTokenPrivileges(token, false, &previous, 0, nil, nil) }()
-	_ = windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, account, nil, nil, nil)
+	winacl.AdoptOwner(path, account)
 }
+
+const windowsInheritFlags = windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE
+
 func privatePath(path string, dir bool) error {
+	err := privatePathCheck(path, dir)
+	if err == nil || err.Error() != "unsafe_acl" || !privateRepairAllowed(path) {
+		return err
+	}
+	removed, repairErr := windowsRepairPrivateACL(path, dir)
+	if repairErr != nil {
+		return err
+	}
+	if err = privatePathCheck(path, dir); err == nil {
+		files := 0
+		if dir && privateRepairRoot(path) {
+			removed, files = windowsRepairPrivateFiles(path, removed)
+		}
+		noteStateDirRepair(removed, files)
+	}
+	return err
+}
+
+func windowsRepairPrivateFiles(dir string, removed []string) ([]string, int) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return removed, 0
+	}
+	names := map[string]bool{}
+	for _, n := range removed {
+		names[n] = true
+	}
+	files := 0
+	for _, e := range entries {
+		path := filepath.Join(dir, e.Name())
+		if !e.Type().IsRegular() || !privateRepairAllowed(path) {
+			continue
+		}
+		if err = privatePathCheck(path, false); err == nil || err.Error() != "unsafe_acl" {
+			continue
+		}
+		more, err := windowsRepairPrivateACL(path, false)
+		if err != nil || privatePathCheck(path, false) != nil {
+			continue
+		}
+		files++
+		for _, n := range more {
+			names[n] = true
+		}
+	}
+	removed = removed[:0:0]
+	for n := range names {
+		removed = append(removed, n)
+	}
+	sort.Strings(removed)
+	return removed, files
+}
+
+func windowsRepairPrivateACL(path string, dir bool) ([]string, error) {
+	if err := noReparse(path); err != nil {
+		return nil, err
+	}
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateFile(p, windows.READ_CONTROL|windows.WRITE_DAC|windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(h)
+	var info windows.ByHandleFileInformation
+	if err = windows.GetFileInformationByHandle(h, &info); err != nil {
+		return nil, err
+	}
+	if info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || (info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0) != dir || (!dir && info.NumberOfLinks != 1) {
+		return nil, errors.New("unsafe_path")
+	}
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return nil, err
+	}
+	sid, err := currentSID()
+	if err != nil {
+		return nil, err
+	}
+	owner, _, err := sd.Owner()
+	if err != nil || !windowsPrivateOwnerAccepted(owner, sid, windowsIsAdministrator()) {
+		return nil, errors.New("unsafe_owner")
+	}
+	removed := map[string]bool{}
+	if acl, _, e := sd.DACL(); e == nil && acl != nil {
+		for n := uint32(0); n < uint32(acl.AceCount); n++ {
+			var ace *windows.ACCESS_ALLOWED_ACE
+			if err = windows.GetAce(acl, n, (**windows.ACCESS_ALLOWED_ACE)(unsafe.Pointer(&ace))); err != nil {
+				return nil, err
+			}
+			if ace.Header.AceType == windows.ACCESS_ALLOWED_ACE_TYPE && (*windows.SID)(unsafe.Pointer(&ace.SidStart)).Equals(sid) && (!dir || ace.Header.AceFlags&windowsInheritFlags == windowsInheritFlags) {
+				continue
+			}
+			removed[windowsAceAccountName(ace, sid)] = true
+		}
+	}
+	want, err := windows.SecurityDescriptorFromString(winacl.DACL(sid, dir))
+	if err != nil {
+		return nil, err
+	}
+	dacl, _, err := want.DACL()
+	if err != nil {
+		return nil, err
+	}
+	if err = windowsSetPrivateDACL(h, dacl); err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(removed))
+	for name := range removed {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+var windowsSetPrivateDACL = func(h windows.Handle, dacl *windows.ACL) error {
+	return windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
+}
+
+func windowsAceAccountName(ace *windows.ACCESS_ALLOWED_ACE, self *windows.SID) string {
+	switch ace.Header.AceType {
+	case windows.ACCESS_ALLOWED_ACE_TYPE, windows.ACCESS_DENIED_ACE_TYPE:
+	default:
+		return "unknown"
+	}
+	sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+	if sid.Equals(self) {
+		return "self"
+	}
+	name, _, _, err := sid.LookupAccount("")
+	if err != nil || name == "" {
+		return "unknown"
+	}
+	return name
+}
+
+func privatePathCheck(path string, dir bool) error {
 	if err := noReparse(path); err != nil {
 		return err
 	}
@@ -154,6 +269,9 @@ func privatePath(path string, dir bool) error {
 			return err
 		}
 		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || !(*windows.SID)(unsafe.Pointer(&ace.SidStart)).Equals(sid) {
+			return errors.New("unsafe_acl")
+		}
+		if dir && ace.Header.AceFlags&windowsInheritFlags != windowsInheritFlags && privateRepairRoot(path) {
 			return errors.New("unsafe_acl")
 		}
 	}
@@ -251,6 +369,21 @@ func lockFilePath(path string) (func(), error) {
 	}
 	return func() { windows.CloseHandle(h) }, nil
 }
+func createPrivateFile(path string) (*os.File, error) {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	a, err := attributes()
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateFile(p, windows.GENERIC_WRITE, windows.FILE_SHARE_READ, a, windows.CREATE_NEW, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "create", Path: path, Err: err}
+	}
+	return os.NewFile(uintptr(h), path), nil
+}
 func pipePath(dir string) string {
 	sid, _ := currentSID()
 	sum := sha256.Sum256([]byte(sid.String() + ":" + strings.ToLower(filepath.Clean(dir))))
@@ -265,4 +398,19 @@ func listenLocal(dir string) (net.Listener, error) {
 }
 func dialLocal(ctx context.Context, dir string) (net.Conn, error) {
 	return winio.DialPipeContext(ctx, pipePath(dir))
+}
+
+// fileOwnedByCurrentUser: the file's owner SID is this process's user. A
+// FileInfo carries no owner on Windows: the path's security info is read.
+func fileOwnedByCurrentUser(path string, _ os.FileInfo) bool {
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return false
+	}
+	owner, _, err := sd.Owner()
+	if err != nil || owner == nil {
+		return false
+	}
+	me, err := currentSID()
+	return err == nil && owner.Equals(me)
 }

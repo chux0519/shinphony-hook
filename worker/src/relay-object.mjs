@@ -52,6 +52,8 @@ export async function relayFor(ctx, env, laneName) {
     db: durableDatabase(ctx.storage), environment: apns.environment, verification,
     publicRegistration, allowReviewSandbox, freeTier: flag(env.FREE_TIER),
     purchaseEnvironment: policy.purchaseEnvironment,
+    // Auto-start decisions as reason codes only (never hosts, devices or tokens).
+    log: (event, fields) => console.log(event, JSON.stringify(fields)),
     deliver: (delivery => async input => {
       try { return await delivery(input); }
       catch (error) {
@@ -129,7 +131,7 @@ export class RelayObject extends DurableObject {
       return reply(url.pathname === '/v1/events' ? 202 : 200, result);
     } catch (error) {
       // No exception details, tokens or payloads.
-      return reply(error.status ?? 500, { error: error.code ?? 'internal_error' });
+      return reply(error.status ?? 500, { error: error.code ?? 'internal_error', ...(error.reason ? { reason: error.reason } : {}) });
     }
   }
 

@@ -116,29 +116,29 @@ func TestInventoryFixtureAllStates(t *testing.T) {
 			"tmux": []byte(strings.Join([]string{
 				tmuxLine("work", 0, "editor", "1763249970", "%1", "/Users/me/repos/shinphony", "zsh"),
 				tmuxLine("work", 1, "logs", "1763242800", "%2", "/var/log", "tail"),
-				tmuxLine("work", 2, "codex-pane", "1763249990", "%3", "/Users/me/repos/laclune", "codex"),
+				tmuxLine("work", 2, "codex-pane", "1763249990", "%3", "/Users/me/repos/demo-project", "codex"),
 				tmuxLine("work", 3, "claude-pane", "1763243000", "%4", "/Users/me/repos/shinphony", "zsh"),
 			}, "\n") + "\n"),
 		},
 		hc: hcListing{Session: "default", Terminals: []hcTerminal{
 			hcRow("t1", "claude-main", "", "claude-code", "blocked", "/Users/me/repos/shinphony", "Shinphony / 1", inventoryNow*1000-3600000, inventoryNow*1000-20000),
 			hcRow("t2", "codex-helper", "t1", "codex", "working", "/Users/me/repos/shinphony", "Shinphony / 1", inventoryNow*1000-2000000, inventoryNow*1000-10000),
-			hcRow("t3", "agy-scan", "", "antigravity", "working", "/Users/me/repos/laclune", "Laclune / 1", inventoryNow*1000-5000000, inventoryNow*1000-5000),
+			hcRow("t3", "agy-scan", "", "antigravity", "working", "/Users/me/repos/demo-project", "Demo-project / 1", inventoryNow*1000-5000000, inventoryNow*1000-5000),
 			hcRow("t4", "pi-helper", "", "pi", "idle", "/Users/me/repos/shinphony", "Shinphony / 1", inventoryNow*1000-9000000, inventoryNow*1000-600000),
 			hcRow("t5", "codex-old", "", "codex", "done", "/Users/me/repos/other", "Other / 1", inventoryNow*1000-3000000, inventoryNow*1000-30000),
 			hcRow("t6", "", "", "", "", "/tmp", "", inventoryNow*1000-8000000, 0),
 			// herdr's own words, no hook in sight.
 			hcStatus("t7", "herdr-blocked", "codex", "blocked", "question", "Allow bash?", "/Users/me/repos/shinphony", 15),
-			hcStatus("t8", "herdr-error", "antigravity", "error", "", "", "/Users/me/repos/laclune", 25),
+			hcStatus("t8", "herdr-error", "antigravity", "error", "", "", "/Users/me/repos/demo-project", 25),
 			hcStatus("t9", "herdr-done", "codex", "done", "", "", "/Users/me/repos/shinphony", 35),
 			hcStatus("t10", "codex-nostatus", "codex", "", "", "", "/Users/me/repos/shinphony", 0),
 		}},
 		states: []trackedConversation{
-			{Agent: "claude", Mux: "hc", HcAddress: "t1", Project: "shinphony", State: "question", Message: "Which branch?", Since: inventoryNow - 90, Seen: inventoryNow - 10},
+			{Agent: "claude", Mux: "hc", HcAddress: "t1", Thread: "a1431400-0000-4000-8000-000000000001", Project: "shinphony", State: "question", Message: "Which branch?", Since: inventoryNow - 90, Seen: inventoryNow - 10},
 			{Agent: "codex", Mux: "hc", HcAddress: "t2", Project: "shinphony", State: "approval", Message: "Allow bash?", Since: inventoryNow - 40, Seen: inventoryNow - 10},
-			{Agent: "agy", Mux: "hc", Project: "laclune", State: "failed", Since: inventoryNow - 200, Seen: inventoryNow - 20},
+			{Agent: "agy", Mux: "hc", Project: "demo-project", State: "failed", Since: inventoryNow - 200, Seen: inventoryNow - 20},
 			{Agent: "codex", Mux: "hc", HcAddress: "t5", Project: "other", State: "done", Since: inventoryNow - 3600, Seen: inventoryNow - 30},
-			{Agent: "claude", Mux: "tmux", Pane: "%4", TmuxSocket: "/tmp/tmux-501/default", Project: "shinphony", State: "working", Since: inventoryNow - 50, Seen: inventoryNow - 45},
+			{Agent: "claude", Mux: "tmux", Pane: "%4", TmuxSocket: "/tmp/tmux-501/default", Thread: "c1", Project: "shinphony", State: "working", Since: inventoryNow - 50, Seen: inventoryNow - 45},
 		},
 	}
 	checkInventoryFixture(t, "all-states.json", buildInventory(context.Background(), sources.options()))
@@ -870,3 +870,13 @@ func fakeHcListCore(t *testing.T) (string, *fakeHcInventoryCore) {
 }
 
 func itoa(v int) string { return strconv.Itoa(v) }
+
+func TestInventoryHcRowDirectoryPrefersForegroundCwd(t *testing.T) {
+	stale := hcRow("t1", "a", "", "codex", "working", "/spawn/dir", "", 1000, inventoryNow*1000-1000)
+	stale.Foreground = map[string]any{"cwd": "/live/dir"}
+	bare := hcRow("t2", "b", "", "codex", "working", "/spawn/dir", "", 1000, inventoryNow*1000-1000)
+	rows := hcRows(hcListing{Session: "default", Terminals: []hcTerminal{stale, bare}}, time.Unix(inventoryNow, 0))
+	if len(rows) != 2 || rows[0].directory != "/live/dir" || rows[1].directory != "/spawn/dir" {
+		t.Fatalf("directories: %+v", rows)
+	}
+}

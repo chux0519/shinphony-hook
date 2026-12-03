@@ -29,13 +29,18 @@ func (q *queue) registerHcPresence(mux *http.ServeMux) {
 		if p.Target != nil {
 			c = q.hcContextForIdentity(*p.Target)
 		} else {
-			c = q.contextForEvent(p.Event)
+			c = q.contextForEventAt(p.Event, presenceNow())
 		}
 		if c == nil || c.Multiplexer != "hc" {
 			http.Error(w, "target_expired_or_replaced", 404)
 			return
 		}
 		key := snapshotRouteKey(c)
+		now := presenceNow()
+		data := map[string]any{"kind": "hc"}
+		if c.Hc != nil && hcAddressRE.MatchString(c.Hc.Address) {
+			data["pane"] = c.Hc.Address
+		}
 		if p.Active {
 			ctx, cancel := context.WithTimeout(r.Context(), 1200*time.Millisecond)
 			defer cancel()
@@ -43,16 +48,26 @@ func (q *queue) registerHcPresence(mux *http.ServeMux) {
 				http.Error(w, "target_exited_or_replaced", 409)
 				return
 			}
-			if _, e := q.db.Exec("INSERT INTO hc_presence VALUES(?,?,?) ON CONFLICT(profile) DO UPDATE SET target=excluded.target,expires=excluded.expires", p.Profile, key, time.Now().Unix()+20); e != nil {
+			var held int
+			renew := q.db.QueryRow("SELECT count(*) FROM hc_presence WHERE profile=? AND target=? AND expires>?", p.Profile, key, now.Unix()).Scan(&held) == nil && held > 0
+			if _, e := q.db.Exec("INSERT INTO hc_presence VALUES(?,?,?) ON CONFLICT(profile) DO UPDATE SET target=excluded.target,expires=excluded.expires", p.Profile, key, now.Unix()+20); e != nil {
 				http.Error(w, "storage_unavailable", 503)
 				return
+			}
+			if !renew {
+				data["expires"] = (now.Unix() + 20) * 1000
+				q.tracePresence(now, "presence.active", data)
 			}
 		} else {
 			// A late inactive message for an old target cannot clear the new lease.
-			if _, e := q.db.Exec("DELETE FROM hc_presence WHERE profile=? AND target=?", p.Profile, key); e != nil {
+			res, e := q.db.Exec("DELETE FROM hc_presence WHERE profile=? AND target=?", p.Profile, key)
+			if e != nil {
 				http.Error(w, "storage_unavailable", 503)
 				return
 			}
+			n, _ := res.RowsAffected()
+			data["cleared"] = n > 0
+			q.tracePresence(now, "presence.inactive", data)
 		}
 		json.NewEncoder(w).Encode(map[string]any{"ok": true, "expiresIn": 20})
 	})
@@ -75,7 +90,7 @@ func (t hcPresenceIdentity) valid() bool {
 	return identifier.MatchString(t.CoreID) && hcAddressRE.MatchString(t.Address) && t.CreatedMS > 0 && t.PID > 1
 }
 func (q *queue) hcContextForIdentity(t hcPresenceIdentity) *localSnapshot {
-	rows, e := q.db.Query("SELECT snapshot FROM task_contexts WHERE updated>? ORDER BY updated DESC LIMIT 128", time.Now().Unix()-86400)
+	rows, e := q.db.Query("SELECT snapshot FROM task_contexts WHERE updated>? ORDER BY updated DESC LIMIT 128", presenceNow().Unix()-86400)
 	if e != nil {
 		return nil
 	}

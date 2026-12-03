@@ -1,0 +1,165 @@
+{
+  "schema": 1,
+  "scenario": "claude-question-in-subfolder",
+  "agent": "claude",
+  "mux": "hc",
+  "cwd": "subfolder",
+  "note": "TF 172: Claude in hc ran `cd lib` and asked a question. The tap must land in hc terminal t7.",
+  "steps": [
+    {
+      "at": "2026-11-19T05:55:45Z",
+      "hook": "SessionStart",
+      "cwd": "<repo>",
+      "response": {
+        "destinations": 1,
+        "queued": true,
+        "visibility": "silent"
+      },
+      "pushes": [
+        {
+          "eventId": "d870da809d3227e3cc647a64b391cae613295a7963e79a1c6f46ad5b9abdc891",
+          "status": "completed",
+          "category": "session_started",
+          "silent": true,
+          "details": {
+            "category": "session_started",
+            "agent": "claude",
+            "session": "3d1c25ed3d987a5f3c7bef99e08c918c",
+            "project": "Shinsoku",
+            "visibility": "silent",
+            "route": {
+              "version": 1,
+              "agent": "claude",
+              "thread": "a1431400-0000-4000-8000-000000000001",
+              "title": "claude-shinsoku",
+              "multiplexer": "hc",
+              "session": "claude-shinsoku",
+              "window": "t7",
+              "route": "d870da809d3227e3cc647a64b391cae613295a7963e79a1c6f46ad5b9abdc891",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "space": "herdr-core"
+            }
+          },
+          "liveActivityRoute": {
+            "version": 1,
+            "agent": "claude",
+            "thread": "a1431400-0000-4000-8000-000000000001",
+            "title": "claude-shinsoku",
+            "multiplexer": "hc",
+            "session": "claude-shinsoku",
+            "window": "t7",
+            "route": "d870da809d3227e3cc647a64b391cae613295a7963e79a1c6f46ad5b9abdc891",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "space": "herdr-core"
+          }
+        }
+      ]
+    },
+    {
+      "at": "2026-11-19T05:55:50Z",
+      "hook": "UserPromptSubmit",
+      "cwd": "<repo>",
+      "response": {
+        "destinations": 1,
+        "queued": true,
+        "visibility": "silent"
+      },
+      "pushes": [
+        {
+          "eventId": "800c109f5f217ba864fe799a1c0fc5149045a9c961cbe3bbba576a5c02702833",
+          "status": "completed",
+          "category": "task_started",
+          "silent": true,
+          "details": {
+            "category": "task_started",
+            "agent": "claude",
+            "session": "3d1c25ed3d987a5f3c7bef99e08c918c",
+            "body": "fix the build",
+            "project": "Shinsoku",
+            "visibility": "silent",
+            "route": {
+              "version": 1,
+              "agent": "claude",
+              "thread": "a1431400-0000-4000-8000-000000000001",
+              "title": "claude-shinsoku",
+              "multiplexer": "hc",
+              "session": "claude-shinsoku",
+              "window": "t7",
+              "route": "800c109f5f217ba864fe799a1c0fc5149045a9c961cbe3bbba576a5c02702833",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "space": "herdr-core"
+            }
+          },
+          "liveActivityRoute": {
+            "version": 1,
+            "agent": "claude",
+            "thread": "a1431400-0000-4000-8000-000000000001",
+            "title": "claude-shinsoku",
+            "multiplexer": "hc",
+            "session": "claude-shinsoku",
+            "window": "t7",
+            "route": "800c109f5f217ba864fe799a1c0fc5149045a9c961cbe3bbba576a5c02702833",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "space": "herdr-core"
+          }
+        }
+      ]
+    },
+    {
+      "at": "2026-11-19T05:56:05Z",
+      "hook": "PreToolUse:AskUserQuestion",
+      "cwd": "<repo>/lib",
+      "response": {
+        "destinations": 1,
+        "queued": true,
+        "visibility": "banner"
+      },
+      "pushes": [
+        {
+          "eventId": "05bd97b5e7b92ad37cf84779ea8716bb258b73fc4ff5923bf53b62d5a96325ff",
+          "status": "attention",
+          "category": "question",
+          "silent": false,
+          "details": {
+            "category": "question",
+            "agent": "claude",
+            "session": "3d1c25ed3d987a5f3c7bef99e08c918c",
+            "title": "Which target?",
+            "body": "1. ios\n2. android",
+            "project": "Shinsoku",
+            "visibility": "banner",
+            "lines": [
+              "Which target?",
+              "1. ios",
+              "2. android"
+            ],
+            "route": {
+              "version": 1,
+              "agent": "claude",
+              "thread": "a1431400-0000-4000-8000-000000000001",
+              "title": "claude-shinsoku",
+              "multiplexer": "hc",
+              "session": "claude-shinsoku",
+              "window": "t7",
+              "route": "05bd97b5e7b92ad37cf84779ea8716bb258b73fc4ff5923bf53b62d5a96325ff",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "space": "herdr-core"
+            }
+          },
+          "liveActivityRoute": {
+            "version": 1,
+            "agent": "claude",
+            "thread": "a1431400-0000-4000-8000-000000000001",
+            "title": "claude-shinsoku",
+            "multiplexer": "hc",
+            "session": "claude-shinsoku",
+            "window": "t7",
+            "route": "05bd97b5e7b92ad37cf84779ea8716bb258b73fc4ff5923bf53b62d5a96325ff",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "space": "herdr-core"
+          }
+        }
+      ]
+    }
+  ]
+}

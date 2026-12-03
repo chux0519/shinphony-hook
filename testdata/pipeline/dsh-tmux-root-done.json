@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "scenario": "dsh-tmux-root-done",
+  "agent": "dsh",
+  "mux": "tmux",
+  "cwd": "root",
+  "steps": [
+    {
+      "at": "2026-11-19T05:56:05Z",
+      "hook": "UserPromptSubmit",
+      "cwd": "<repo>",
+      "response": {
+        "destinations": 1,
+        "queued": true,
+        "visibility": "silent"
+      },
+      "pushes": [
+        {
+          "eventId": "76b4404635a939c5a8498b60b84d2ab334ec8b9ad7d7e30887b104b3995e2a49",
+          "status": "completed",
+          "category": "task_started",
+          "silent": true,
+          "details": {
+            "category": "task_started",
+            "agent": "dsh",
+            "session": "7f509a86b91ba852a9676c4e51d5f684",
+            "body": "fix the build",
+            "project": "Shinsoku",
+            "visibility": "silent"
+          },
+          "liveActivityRoute": null
+        }
+      ]
+    },
+    {
+      "at": "2026-11-19T05:56:20Z",
+      "hook": "Stop",
+      "cwd": "<repo>",
+      "response": {
+        "destinations": 1,
+        "queued": true,
+        "visibility": "silent"
+      },
+      "pushes": [
+        {
+          "eventId": "0ae3feae44d4c3dcee0c86df6b226afa06c6123130867b6fb7e8b063817e4fef",
+          "status": "completed",
+          "category": "task_complete",
+          "silent": true,
+          "details": {
+            "category": "task_complete",
+            "agent": "dsh",
+            "session": "7f509a86b91ba852a9676c4e51d5f684",
+            "title": "Build fixed.",
+            "body": "fix the build",
+            "project": "Shinsoku",
+            "visibility": "silent"
+          },
+          "liveActivityRoute": null
+        }
+      ]
+    }
+  ]
+}

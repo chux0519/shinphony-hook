@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "scenario": "codex-hc-subfolder-done-armed",
+  "agent": "codex",
+  "mux": "hc",
+  "cwd": "subfolder",
+  "steps": [
+    {
+      "at": "2026-11-19T05:56:05Z",
+      "hook": "UserPromptSubmit",
+      "cwd": "<repo>/lib",
+      "response": {
+        "destinations": 1,
+        "queued": true,
+        "visibility": "silent"
+      },
+      "pushes": [
+        {
+          "eventId": "ee87d511499d978aaccc035596ab486eb850e511ca86187601170616a65d9c0d",
+          "status": "completed",
+          "category": "task_started",
+          "silent": true,
+          "details": {
+            "category": "task_started",
+            "agent": "codex",
+            "session": "b302c421c7a53e1851e5d9b55aa5c2b2",
+            "body": "fix the build #notify",
+            "project": "Shinsoku",
+            "visibility": "silent",
+            "route": {
+              "version": 1,
+              "agent": "codex",
+              "thread": "c0de0000-0000-4000-8000-000000000003",
+              "title": "claude-shinsoku",
+              "multiplexer": "hc",
+              "session": "claude-shinsoku",
+              "window": "t7",
+              "route": "ee87d511499d978aaccc035596ab486eb850e511ca86187601170616a65d9c0d",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "space": "herdr-core"
+            }
+          },
+          "liveActivityRoute": {
+            "version": 1,
+            "agent": "codex",
+            "thread": "c0de0000-0000-4000-8000-000000000003",
+            "title": "claude-shinsoku",
+            "multiplexer": "hc",
+            "session": "claude-shinsoku",
+            "window": "t7",
+            "route": "ee87d511499d978aaccc035596ab486eb850e511ca86187601170616a65d9c0d",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "space": "herdr-core"
+          }
+        }
+      ]
+    },
+    {
+      "at": "2026-11-19T05:56:20Z",
+      "hook": "Stop",
+      "cwd": "<repo>/lib",
+      "response": {
+        "destinations": 1,
+        "queued": true,
+        "visibility": "banner"
+      },
+      "pushes": [
+        {
+          "eventId": "a937625c68d8a5333927a8a6d16867d3ba67d4539674409c195716bb072c5581",
+          "status": "completed",
+          "category": "task_complete",
+          "silent": false,
+          "details": {
+            "category": "task_complete",
+            "agent": "codex",
+            "session": "b302c421c7a53e1851e5d9b55aa5c2b2",
+            "title": "Build fixed.",
+            "body": "fix the build #notify",
+            "project": "Shinsoku",
+            "visibility": "banner",
+            "lines": [
+              "Build fixed."
+            ],
+            "route": {
+              "version": 1,
+              "agent": "codex",
+              "thread": "c0de0000-0000-4000-8000-000000000003",
+              "title": "claude-shinsoku",
+              "multiplexer": "hc",
+              "session": "claude-shinsoku",
+              "window": "t7",
+              "route": "a937625c68d8a5333927a8a6d16867d3ba67d4539674409c195716bb072c5581",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "space": "herdr-core"
+            }
+          },
+          "liveActivityRoute": {
+            "version": 1,
+            "agent": "codex",
+            "thread": "c0de0000-0000-4000-8000-000000000003",
+            "title": "claude-shinsoku",
+            "multiplexer": "hc",
+            "session": "claude-shinsoku",
+            "window": "t7",
+            "route": "a937625c68d8a5333927a8a6d16867d3ba67d4539674409c195716bb072c5581",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "space": "herdr-core"
+          }
+        }
+      ]
+    }
+  ]
+}

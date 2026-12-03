@@ -131,6 +131,8 @@ type inventoryRow struct {
 	hcAddress, parentAddress string
 	space, parentTitle       string
 	pane                     string
+	// The hook session whose state the row shows: its agent and raw thread.
+	hookAgent, thread string
 }
 
 // tmuxBenignExit are the ways tmux says there is nothing to list; a host
@@ -239,6 +241,11 @@ func (r inventoryRow) conversation() inventoryConversation {
 		Route: inventoryRoute{Version: 1, Agent: r.agent, Title: excerpt(r.title, 120, false), Multiplexer: r.mux,
 			Session: excerpt(r.sessionName, 80, false), Window: excerpt(r.windowName, 80, false), Space: r.space},
 	}
+	if r.thread != "" && identifier.MatchString(r.thread) {
+		// The route names the hook session, so the App derives the same session
+		// key a push carries (details.session = sessionKey(agent, thread)).
+		c.Route.Agent, c.Route.Thread = r.hookAgent, r.thread
+	}
 	if r.directory != "" && filepath.IsAbs(r.directory) {
 		c.Directory = cleanLabel(r.directory, 1024)
 	}
@@ -295,7 +302,7 @@ func hcRows(list hcListing, now time.Time) []inventoryRow {
 		seen[t.Address] = true
 		state, source, message, since := hcRowState(t, now)
 		row := inventoryRow{
-			mux: "hc", title: hcTitle(t), directory: t.Cwd, agent: agentFromName(hcString(t.Status, "app")),
+			mux: "hc", title: hcTitle(t), directory: hcLiveCwd(t.Foreground, t.Cwd), agent: agentFromName(hcString(t.Status, "app")),
 			state: state, stateSource: source, message: message, since: since,
 			sessionName: cleanLabel(t.Name, 80), windowName: t.Address,
 			idSession: list.Session, idWindow: t.Address, hcSession: list.Session,
@@ -602,6 +609,7 @@ func applyHookStates(rows []inventoryRow, states []trackedConversation, now time
 	usedState := make([]bool, len(states))
 	apply := func(r *inventoryRow, s trackedConversation) {
 		r.state, r.stateSource, r.message, r.since = s.State, "hook", s.Message, s.Since
+		r.hookAgent, r.thread = s.Agent, s.Thread
 		if r.agent == "" {
 			r.agent = s.Agent
 		}

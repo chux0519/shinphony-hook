@@ -99,6 +99,9 @@ func lockFilePath(path string) (func(), error) {
 	}
 	return func() { f.Close() }, nil
 }
+func createPrivateFile(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0600)
+}
 func privateUmask() error { syscall.Umask(0077); return nil }
 
 // serviceNotReadyHint names the cause of a service that registered but never
@@ -264,3 +267,10 @@ func (m *multiListener) Close() error {
 	return err
 }
 func (m *multiListener) Addr() net.Addr { return m.all[0].Addr() }
+
+// fileOwnedByCurrentUser: the file's owner is this process's user (info is
+// the file's Lstat).
+func fileOwnedByCurrentUser(_ string, info os.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && st.Uid == uint32(os.Getuid())
+}

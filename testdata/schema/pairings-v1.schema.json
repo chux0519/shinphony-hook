@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shinphony.potafree.net/schema/pairings-v1.schema.json",
+  "title": "Shinphony Hook pairings contract v1",
+  "description": "The phone tag in the pairing input, and the pairings list and user retire (iter-20261130-pairing-replace). See pairings-v1.md. Fixtures: testdata/pairings/.",
+  "$defs": {
+    "phone": {"type": "string", "pattern": "^[0-9a-f]{32}$", "description": "the App's per-computer phone tag: HMAC-SHA256(phone secret, server host key fingerprint), first 32 hex"},
+    "profile": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+    "rfc3339": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "pairInput": {
+      "description": "`shinphony-hook pair` stdin (POST /v1/pair). With `code`: a fresh pair, which stores `phone`. Without: the in-place update, which stores `phone` only when the pairing has none.",
+      "type": "object", "required": ["profile","lane","hostId"], "additionalProperties": false,
+      "properties": {
+        "profile": {"$ref": "#/$defs/profile"}, "lane": {"enum": ["sandbox","testflight","production"]}, "hostId": {"type": "string"},
+        "code": {"type": "string"}, "e2e": {}, "liveActivityLines": {"type": "boolean"}, "phone": {"$ref": "#/$defs/phone"}
+      }
+    },
+    "pairUpdateOutput": {
+      "type": "object", "required": ["paired","updated","private","liveActivityLines"], "additionalProperties": false,
+      "properties": {
+        "paired": {"const": true}, "private": {"type": "boolean"}, "liveActivityLines": {"type": "boolean"},
+        "updated": {"type": "array", "items": {"enum": ["e2e","liveActivityLines","phone"]}},
+        "thisPhone": {"type": "boolean", "description": "present when the input had `phone`: the stored tag equals it (false: the pairing keeps a different tag)"}
+      }
+    },
+    "pairingStatusInput": {
+      "description": "`shinphony-hook pairing-status` stdin. `phone` tags an untagged pairing (never replaces a tag).",
+      "type": "object", "required": ["profile","lane","hostId"], "additionalProperties": false,
+      "properties": {"profile": {"$ref": "#/$defs/profile"}, "lane": {"enum": ["sandbox","testflight","production"]}, "hostId": {"type": "string"}, "phone": {"$ref": "#/$defs/phone"}}
+    },
+    "pairingStatusOutput": {
+      "type": "object", "required": ["paired","e2eSupported","phoneTagged"], "additionalProperties": false,
+      "properties": {
+        "paired": {"type": "boolean"}, "e2eSupported": {"const": true}, "private": {"type": "boolean"}, "liveActivityLines": {"type": "boolean"},
+        "phoneTagged": {"type": "boolean", "description": "the pairing has a phone tag. Its presence means this Hook knows tags and the pairings command; false when not paired"},
+        "thisPhone": {"type": "boolean", "description": "present when the input had `phone` and the pairing is tagged"}
+      }
+    },
+    "pairingsInput": {
+      "description": "`shinphony-hook pairings --stdin`. Retires every listed profile (all or nothing), then lists what is left.",
+      "type": "object", "additionalProperties": false,
+      "properties": {"phone": {"$ref": "#/$defs/phone"}, "retireProfiles": {"type": "array", "items": {"$ref": "#/$defs/profile"}}}
+    },
+    "pairing": {
+      "type": "object", "required": ["profile","lane","private","created","last","thisPhone"], "additionalProperties": false,
+      "properties": {
+        "profile": {"$ref": "#/$defs/profile"}, "lane": {"enum": ["sandbox","testflight","production"]}, "private": {"type": "boolean"},
+        "created": {"$ref": "#/$defs/rfc3339", "description": "the credential's mtime (in-place updates keep it)"},
+        "last": {"oneOf": [{"type": "null"}, {"type": "object", "required": ["code","at"], "additionalProperties": false,
+                 "properties": {"code": {"type": "string", "description": "the relay's last answer for this pairing: accepted, http_401, … (see trace-v1.md deliver codes)"}, "at": {"$ref": "#/$defs/rfc3339"}}}]},
+        "thisPhone": {"oneOf": [{"type": "boolean"}, {"const": "unknown"}], "description": "true/false for a tagged pairing when the caller gave its phone; \"unknown\" for an untagged pairing or no phone given"}
+      }
+    },
+    "pairingsOutput": {
+      "description": "`pairings --stdin` (and POST /v1/pairings)",
+      "type": "object", "required": ["pairings","retired"], "additionalProperties": false,
+      "properties": {"pairings": {"type": "array", "items": {"$ref": "#/$defs/pairing"}}, "retired": {"type": "array", "items": {"$ref": "#/$defs/profile"}}}
+    },
+    "pairingsJsonOutput": {
+      "description": "`pairings --json [--phone P]`",
+      "type": "object", "required": ["pairings"], "additionalProperties": false,
+      "properties": {"pairings": {"type": "array", "items": {"$ref": "#/$defs/pairing"}}}
+    },
+    "retireProfileOutput": {
+      "description": "`pairings --retire-profile <p>`",
+      "type": "object", "required": ["retired"], "additionalProperties": false,
+      "properties": {"retired": {"$ref": "#/$defs/profile"}}
+    },
+    "error": {
+      "description": "any JSON form that fails: printed on stdout, nonzero exit, nothing moved",
+      "type": "object", "required": ["error"], "additionalProperties": false,
+      "properties": {"error": {"enum": ["invalid_input","unknown_profile","retire_failed","pairings_unavailable","invalid_service_response","request_rejected","service_outdated"]}}
+    }
+  }
+}

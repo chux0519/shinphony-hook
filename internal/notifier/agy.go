@@ -26,9 +26,12 @@ import (
 const (
 	agyGroup = "shinphony"
 	agySub   = "agy-hook"
-	// Tool events are installed only for the two tools that ask the user
-	// something: an ordinary tool call says nothing about waiting for approval.
-	agyToolMatcher = "ask_question|ask_permission"
+	// Tool events are installed for every tool (round 04, G2): agy asks for a
+	// command's permission without any hook event, and PreToolUse fires before
+	// that check. The daemon watches an open step's status in agy's own
+	// conversation db (agy_steps.go); an ordinary tool call alone still says
+	// nothing about waiting for the user.
+	agyToolMatcher = ".*"
 )
 
 var agyEvents = []string{"SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"}
@@ -492,7 +495,10 @@ func (s store) agyRecordedExecutables() []string {
 
 // AgyHook is what the daemon needs from an Antigravity hook payload. Field
 // names are camelCase protojson, and only fields the official contract
-// documents are read; transcriptPath and other paths are never used.
+// documents are read. The one path read is artifactDirectoryPath
+// (<agy data dir>/brain/<conversationId>), only to find the conversation db
+// whose step status tells that agy asks for a permission (agy_steps.go);
+// transcriptPath is never used.
 type AgyHook struct {
 	Event   string
 	Session string
@@ -514,6 +520,9 @@ type AgyHook struct {
 	Steps      *int
 	Step       *int
 	Execution  *int
+	// Artifacts is artifactDirectoryPath; Command a run_command's command line.
+	Artifacts string
+	Command   string
 }
 
 // ParseAgyHook reads one Antigravity hook payload. The event name is supplied
@@ -545,10 +554,11 @@ func ParseAgyHook(event string, raw []byte) (AgyHook, bool) {
 		FullyIdle         *bool  `json:"fullyIdle"`
 		// Documented counters: invocationNum/initialNumSteps on invocations,
 		// stepIdx on tool events, executionNum on Stop.
-		InvocationNum   *int `json:"invocationNum"`
-		InitialNumSteps *int `json:"initialNumSteps"`
-		StepIdx         *int `json:"stepIdx"`
-		ExecutionNum    *int `json:"executionNum"`
+		InvocationNum   *int   `json:"invocationNum"`
+		InitialNumSteps *int   `json:"initialNumSteps"`
+		StepIdx         *int   `json:"stepIdx"`
+		ExecutionNum    *int   `json:"executionNum"`
+		ArtifactDir     string `json:"artifactDirectoryPath"`
 	}
 	if json.Unmarshal(raw, &p) != nil || !agySessionID(p.ConversationID) {
 		return AgyHook{}, false
@@ -556,6 +566,9 @@ func ParseAgyHook(event string, raw []byte) (AgyHook, bool) {
 	h := AgyHook{Event: event, Session: p.ConversationID, Prompt: p.LastUserInput, Termination: p.TerminationReason, Error: p.Error}
 	if len(p.WorkspacePaths) > 0 {
 		h.Cwd = p.WorkspacePaths[0]
+	}
+	if len(p.ArtifactDir) <= 1024 {
+		h.Artifacts = p.ArtifactDir
 	}
 	if p.FullyIdle != nil {
 		h.HasFullyIdle, h.FullyIdle = true, *p.FullyIdle
@@ -577,6 +590,13 @@ func ParseAgyHook(event string, raw []byte) (AgyHook, bool) {
 			}
 			if json.Unmarshal(p.ToolCall.Args, &a) == nil {
 				h.Action, h.Target, h.Reason = a.Action, a.Target, a.Reason
+			}
+		case "run_command":
+			var a struct {
+				CommandLine string `json:"CommandLine"`
+			}
+			if json.Unmarshal(p.ToolCall.Args, &a) == nil {
+				h.Command = a.CommandLine
 			}
 		}
 	}

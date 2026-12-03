@@ -1,0 +1,1009 @@
+{
+  "v": 1,
+  "name": "gen-lessons-0005-app-route-lost-kind",
+  "note": "Shrunk from gen-lessons-v1 seed 5 (9 to 3 inputs), keeping: input 1 (prompt) lost its route; a read at 2026-11-19T10:11:57Z lists hc t3 as a shell (its session ended)",
+  "created": "2026-11-19T18:30:00Z",
+  "window": {
+    "from": "2026-11-19T10:10:01Z",
+    "to": "2026-11-19T10:11:57Z"
+  },
+  "pairing": "plain",
+  "world": {
+    "hc": {
+      "terminals": [
+        {
+          "address": "t2",
+          "name": "claude-shinsoku",
+          "createdMs": 1763540000000
+        },
+        {
+          "address": "t3",
+          "name": "sk-i3",
+          "createdMs": 1763540000000,
+          "parent": "t2"
+        }
+      ]
+    },
+    "pairings": [
+      {
+        "profile": "ssh-pair-now",
+        "host": "e64ea8a65e17",
+        "hostId": "mac-5-now",
+        "pairing": "plain",
+        "stale": false,
+        "fate": "current"
+      }
+    ],
+    "app": {
+      "hosts": [
+        "e64ea8a65e17"
+      ],
+      "liveActivity": "e64ea8a65e17"
+    }
+  },
+  "hook": [
+    {
+      "v": 1,
+      "at": "2026-11-19T10:10:01Z",
+      "layer": "hook",
+      "event": "1fe2b864ad9a094f478ac06af70c094725fe4704202f2442b63978cc87981e52",
+      "session": "e7a10b6ed7544106005cb7632e49c8be",
+      "step": "input",
+      "outcome": "ok",
+      "data": {
+        "event": {
+          "agent": "claude",
+          "kind": "stop",
+          "mux": "hc",
+          "project": "Shinsoku",
+          "session": "e7a10b6ed7544106005cb7632e49c8be",
+          "source": {
+            "agent": "claude",
+            "hcAddress": "t2",
+            "hcSession": "default",
+            "hcSocket": "<home>/c.sock",
+            "parentPid": 4242,
+            "thread": "00000005-0000-4000-8000-000000000000"
+          },
+          "title": {
+            "len": 4,
+            "sha": "11a6767d"
+          }
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:10:01Z",
+      "layer": "hook",
+      "event": "1fe2b864ad9a094f478ac06af70c094725fe4704202f2442b63978cc87981e52",
+      "session": "e7a10b6ed7544106005cb7632e49c8be",
+      "step": "deliver",
+      "outcome": "ok",
+      "reason": "deliver.accepted",
+      "data": {
+        "at": 1795083001000,
+        "attempt": 1,
+        "code": "accepted",
+        "host": "e64ea8a65e17",
+        "pairing": "plain",
+        "push": {
+          "category": "task_complete",
+          "details": {
+            "agent": "claude",
+            "category": "task_complete",
+            "lines": [
+              {
+                "len": 4,
+                "sha": "11a6767d"
+              }
+            ],
+            "project": "Shinsoku",
+            "route": {
+              "agent": "claude",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "multiplexer": "hc",
+              "route": "1fe2b864ad9a094f478ac06af70c094725fe4704202f2442b63978cc87981e52",
+              "session": "claude-shinsoku",
+              "thread": "00000005-0000-4000-8000-000000000000",
+              "title": "claude-shinsoku",
+              "version": 1,
+              "window": "t2"
+            },
+            "session": "e7a10b6ed7544106005cb7632e49c8be",
+            "title": {
+              "len": 4,
+              "sha": "11a6767d"
+            },
+            "visibility": "silent"
+          },
+          "eventId": "1fe2b864ad9a094f478ac06af70c094725fe4704202f2442b63978cc87981e52",
+          "liveActivityRoute": {
+            "agent": "claude",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "multiplexer": "hc",
+            "route": "1fe2b864ad9a094f478ac06af70c094725fe4704202f2442b63978cc87981e52",
+            "session": "claude-shinsoku",
+            "thread": "00000005-0000-4000-8000-000000000000",
+            "title": "claude-shinsoku",
+            "version": 1,
+            "window": "t2"
+          },
+          "silent": true,
+          "status": "completed"
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:10:01Z",
+      "layer": "relay",
+      "event": "1fe2b864ad9a094f478ac06af70c094725fe4704202f2442b63978cc87981e52",
+      "session": "e7a10b6ed7544106005cb7632e49c8be",
+      "step": "accept",
+      "outcome": "ok",
+      "data": {
+        "host": "e64ea8a65e17",
+        "status": 202
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:11:16Z",
+      "layer": "hook",
+      "event": "e9bb2e51d9a38fe5a87337edb9a3daaefc30c2576f81e133b010629c9825cb1c",
+      "session": "e151b52652cf61a12b3a18713da6f833",
+      "step": "input",
+      "outcome": "ok",
+      "data": {
+        "event": {
+          "agent": "claude",
+          "body": {
+            "len": 13,
+            "sha": "fb632265"
+          },
+          "kind": "prompt",
+          "mux": "hc",
+          "project": "Shinsoku",
+          "session": "e151b52652cf61a12b3a18713da6f833",
+          "source": {
+            "agent": "claude",
+            "hcAddress": "t3",
+            "hcSession": "default",
+            "hcSocket": "<home>/c.sock",
+            "parentPid": 4242,
+            "thread": "00000005-0000-4000-8000-000000000001"
+          }
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:11:16Z",
+      "layer": "hook",
+      "event": "e9bb2e51d9a38fe5a87337edb9a3daaefc30c2576f81e133b010629c9825cb1c",
+      "session": "e151b52652cf61a12b3a18713da6f833",
+      "step": "deliver",
+      "outcome": "retry",
+      "reason": "deliver.relay_unavailable",
+      "data": {
+        "at": 1795083076000,
+        "attempt": 1,
+        "code": "http_503",
+        "host": "e64ea8a65e17",
+        "pairing": "plain",
+        "push": {
+          "category": "task_started",
+          "details": {
+            "agent": "claude",
+            "body": {
+              "len": 13,
+              "sha": "fb632265"
+            },
+            "category": "task_started",
+            "project": "Shinsoku",
+            "session": "e151b52652cf61a12b3a18713da6f833",
+            "visibility": "silent"
+          },
+          "eventId": "e9bb2e51d9a38fe5a87337edb9a3daaefc30c2576f81e133b010629c9825cb1c",
+          "liveActivityRoute": null,
+          "silent": true,
+          "status": "completed"
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:11:16Z",
+      "layer": "relay",
+      "event": "e9bb2e51d9a38fe5a87337edb9a3daaefc30c2576f81e133b010629c9825cb1c",
+      "session": "e151b52652cf61a12b3a18713da6f833",
+      "step": "refuse",
+      "outcome": "fail",
+      "reason": "relay.unavailable",
+      "data": {
+        "error": "unavailable",
+        "host": "e64ea8a65e17",
+        "status": 503
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:11:46Z",
+      "layer": "hook",
+      "event": "780dfa4e25fc5a5a7249fda59bc04c2338dcad1587f28d0ffda18742869cc007",
+      "session": "e151b52652cf61a12b3a18713da6f833",
+      "step": "input",
+      "outcome": "ok",
+      "data": {
+        "event": {
+          "agent": "claude",
+          "kind": "session_end",
+          "mux": "hc",
+          "project": "Shinsoku",
+          "session": "e151b52652cf61a12b3a18713da6f833",
+          "source": {
+            "agent": "claude",
+            "hcAddress": "t3",
+            "hcSession": "default",
+            "hcSocket": "<home>/c.sock",
+            "parentPid": 4242,
+            "thread": "00000005-0000-4000-8000-000000000001"
+          }
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:11:46Z",
+      "layer": "hook",
+      "event": "e9bb2e51d9a38fe5a87337edb9a3daaefc30c2576f81e133b010629c9825cb1c",
+      "session": "e151b52652cf61a12b3a18713da6f833",
+      "step": "deliver",
+      "outcome": "retry",
+      "reason": "deliver.relay_unavailable",
+      "data": {
+        "at": 1795083076000,
+        "attempt": 2,
+        "code": "http_503",
+        "host": "e64ea8a65e17",
+        "pairing": "plain",
+        "push": {
+          "category": "task_started",
+          "details": {
+            "agent": "claude",
+            "body": {
+              "len": 13,
+              "sha": "fb632265"
+            },
+            "category": "task_started",
+            "project": "Shinsoku",
+            "session": "e151b52652cf61a12b3a18713da6f833",
+            "visibility": "silent"
+          },
+          "eventId": "e9bb2e51d9a38fe5a87337edb9a3daaefc30c2576f81e133b010629c9825cb1c",
+          "liveActivityRoute": null,
+          "silent": true,
+          "status": "completed"
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:11:46Z",
+      "layer": "relay",
+      "event": "e9bb2e51d9a38fe5a87337edb9a3daaefc30c2576f81e133b010629c9825cb1c",
+      "session": "e151b52652cf61a12b3a18713da6f833",
+      "step": "refuse",
+      "outcome": "fail",
+      "reason": "relay.unavailable",
+      "data": {
+        "error": "unavailable",
+        "host": "e64ea8a65e17",
+        "status": 503
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:11:46Z",
+      "layer": "hook",
+      "event": "780dfa4e25fc5a5a7249fda59bc04c2338dcad1587f28d0ffda18742869cc007",
+      "session": "e151b52652cf61a12b3a18713da6f833",
+      "step": "deliver",
+      "outcome": "ok",
+      "reason": "deliver.accepted",
+      "data": {
+        "at": 1795083106000,
+        "attempt": 1,
+        "code": "accepted",
+        "host": "e64ea8a65e17",
+        "pairing": "plain",
+        "push": {
+          "category": "session_ended",
+          "details": {
+            "agent": "claude",
+            "category": "session_ended",
+            "project": "Shinsoku",
+            "route": {
+              "agent": "claude",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "multiplexer": "hc",
+              "parent": "t2",
+              "parentTitle": "claude-shinsoku",
+              "route": "780dfa4e25fc5a5a7249fda59bc04c2338dcad1587f28d0ffda18742869cc007",
+              "session": "sk-i3",
+              "thread": "00000005-0000-4000-8000-000000000001",
+              "title": "sk-i3",
+              "version": 1,
+              "window": "t3"
+            },
+            "session": "e151b52652cf61a12b3a18713da6f833",
+            "visibility": "silent"
+          },
+          "eventId": "780dfa4e25fc5a5a7249fda59bc04c2338dcad1587f28d0ffda18742869cc007",
+          "liveActivityRoute": {
+            "agent": "claude",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "multiplexer": "hc",
+            "parent": "t2",
+            "parentTitle": "claude-shinsoku",
+            "route": "780dfa4e25fc5a5a7249fda59bc04c2338dcad1587f28d0ffda18742869cc007",
+            "session": "sk-i3",
+            "thread": "00000005-0000-4000-8000-000000000001",
+            "title": "sk-i3",
+            "version": 1,
+            "window": "t3"
+          },
+          "silent": true,
+          "status": "completed"
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:11:46Z",
+      "layer": "relay",
+      "event": "780dfa4e25fc5a5a7249fda59bc04c2338dcad1587f28d0ffda18742869cc007",
+      "session": "e151b52652cf61a12b3a18713da6f833",
+      "step": "accept",
+      "outcome": "ok",
+      "data": {
+        "host": "e64ea8a65e17",
+        "status": 202
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:12:16Z",
+      "layer": "hook",
+      "event": "e9bb2e51d9a38fe5a87337edb9a3daaefc30c2576f81e133b010629c9825cb1c",
+      "session": "e151b52652cf61a12b3a18713da6f833",
+      "step": "deliver",
+      "outcome": "retry",
+      "reason": "deliver.relay_unavailable",
+      "data": {
+        "at": 1795083076000,
+        "attempt": 3,
+        "code": "http_503",
+        "host": "e64ea8a65e17",
+        "pairing": "plain",
+        "push": {
+          "category": "task_started",
+          "details": {
+            "agent": "claude",
+            "body": {
+              "len": 13,
+              "sha": "fb632265"
+            },
+            "category": "task_started",
+            "project": "Shinsoku",
+            "session": "e151b52652cf61a12b3a18713da6f833",
+            "visibility": "silent"
+          },
+          "eventId": "e9bb2e51d9a38fe5a87337edb9a3daaefc30c2576f81e133b010629c9825cb1c",
+          "liveActivityRoute": null,
+          "silent": true,
+          "status": "completed"
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:12:16Z",
+      "layer": "relay",
+      "event": "e9bb2e51d9a38fe5a87337edb9a3daaefc30c2576f81e133b010629c9825cb1c",
+      "session": "e151b52652cf61a12b3a18713da6f833",
+      "step": "refuse",
+      "outcome": "fail",
+      "reason": "relay.unavailable",
+      "data": {
+        "error": "unavailable",
+        "host": "e64ea8a65e17",
+        "status": 503
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:12:46Z",
+      "layer": "hook",
+      "event": "e9bb2e51d9a38fe5a87337edb9a3daaefc30c2576f81e133b010629c9825cb1c",
+      "session": "e151b52652cf61a12b3a18713da6f833",
+      "step": "deliver",
+      "outcome": "ok",
+      "reason": "deliver.accepted",
+      "data": {
+        "at": 1795083076000,
+        "attempt": 4,
+        "code": "accepted",
+        "host": "e64ea8a65e17",
+        "pairing": "plain",
+        "push": {
+          "category": "task_started",
+          "details": {
+            "agent": "claude",
+            "body": {
+              "len": 13,
+              "sha": "fb632265"
+            },
+            "category": "task_started",
+            "project": "Shinsoku",
+            "session": "e151b52652cf61a12b3a18713da6f833",
+            "visibility": "silent"
+          },
+          "eventId": "e9bb2e51d9a38fe5a87337edb9a3daaefc30c2576f81e133b010629c9825cb1c",
+          "liveActivityRoute": null,
+          "silent": true,
+          "status": "completed"
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:12:46Z",
+      "layer": "relay",
+      "event": "e9bb2e51d9a38fe5a87337edb9a3daaefc30c2576f81e133b010629c9825cb1c",
+      "session": "e151b52652cf61a12b3a18713da6f833",
+      "step": "accept",
+      "outcome": "ok",
+      "data": {
+        "host": "e64ea8a65e17",
+        "status": 202
+      }
+    }
+  ],
+  "app": [],
+  "seed": 5,
+  "scenario": {
+    "gen": "gen-lessons-v1",
+    "seed": 5,
+    "agents": [
+      {
+        "thread": "00000005-0000-4000-8000-000000000000",
+        "session": "e7a10b6ed7544106005cb7632e49c8be",
+        "project": "Shinsoku",
+        "address": "t2",
+        "name": "claude-shinsoku"
+      },
+      {
+        "thread": "00000005-0000-4000-8000-000000000001",
+        "session": "e151b52652cf61a12b3a18713da6f833",
+        "project": "Shinsoku",
+        "address": "t3",
+        "name": "sk-i3",
+        "parent": "t2"
+      }
+    ],
+    "pairings": [
+      {
+        "profile": "ssh-pair-now",
+        "host": "e64ea8a65e17",
+        "hostId": "mac-5-now",
+        "pairing": "plain",
+        "stale": false,
+        "fate": "current"
+      }
+    ],
+    "follow": "e64ea8a65e17",
+    "inputs": [
+      {
+        "at": "2026-11-19T10:10:01Z",
+        "agent": 0,
+        "kind": "stop"
+      },
+      {
+        "at": "2026-11-19T10:11:16Z",
+        "agent": 1,
+        "kind": "prompt"
+      },
+      {
+        "at": "2026-11-19T10:11:46Z",
+        "agent": 1,
+        "kind": "session_end"
+      }
+    ],
+    "taps": [
+      {
+        "at": "2026-11-19T10:11:57Z",
+        "source": "row",
+        "host": "e64ea8a65e17",
+        "input": 0
+      }
+    ],
+    "faults": [
+      {
+        "input": 1,
+        "kind": "5xx",
+        "times": 3
+      }
+    ],
+    "routeLost": [
+      1
+    ]
+  },
+  "taps": [
+    {
+      "at": "2026-11-19T10:11:57Z",
+      "source": "row",
+      "host": "e64ea8a65e17",
+      "input": 0,
+      "event": "1fe2b864ad9a094f478ac06af70c094725fe4704202f2442b63978cc87981e52"
+    }
+  ],
+  "steps": [
+    {
+      "input": 0,
+      "at": "2026-11-19T10:10:01Z",
+      "sessions": {
+        "e7a10b6ed7544106005cb7632e49c8be": "done"
+      },
+      "inventory": {
+        "schema": 1,
+        "generatedAt": 1795083001,
+        "host": "",
+        "conversations": [
+          {
+            "id": "c_1df558b3f35c43a3",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "claude-shinsoku",
+            "directory": "/work/Shinsoku",
+            "agent": "claude",
+            "kind": "agent",
+            "state": "done",
+            "stateSource": "hook",
+            "since": 1795083001,
+            "message": "",
+            "route": {
+              "version": 1,
+              "agent": "claude",
+              "thread": "00000005-0000-4000-8000-000000000000",
+              "title": "claude-shinsoku",
+              "multiplexer": "hc",
+              "session": "claude-shinsoku",
+              "window": "t2",
+              "route": "",
+              "binary": ""
+            }
+          },
+          {
+            "id": "c_5f95c3cde5f5defe",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "sk-i3",
+            "directory": "/work/Shinsoku",
+            "agent": null,
+            "kind": "shell",
+            "state": "idle",
+            "stateSource": "none",
+            "since": 1763540000,
+            "message": "",
+            "parent": "c_1df558b3f35c43a3",
+            "route": {
+              "version": 1,
+              "agent": "",
+              "thread": "",
+              "title": "sk-i3",
+              "multiplexer": "hc",
+              "session": "sk-i3",
+              "window": "t3",
+              "route": "",
+              "binary": "",
+              "parent": "t2",
+              "parentTitle": "claude-shinsoku"
+            }
+          }
+        ],
+        "errors": []
+      },
+      "kinds": [
+        {
+          "multiplexer": "hc",
+          "window": "t2",
+          "kind": "agent"
+        },
+        {
+          "multiplexer": "hc",
+          "window": "t3",
+          "kind": "shell"
+        }
+      ],
+      "rows": [
+        "e7a10b6ed7544106005cb7632e49c8be"
+      ],
+      "live": {
+        "shows": 0,
+        "event": "1fe2b864ad9a094f478ac06af70c094725fe4704202f2442b63978cc87981e52",
+        "session": "e7a10b6ed7544106005cb7632e49c8be",
+        "category": "task_complete",
+        "state": "done"
+      }
+    },
+    {
+      "input": 1,
+      "at": "2026-11-19T10:11:16Z",
+      "sessions": {
+        "e7a10b6ed7544106005cb7632e49c8be": "done"
+      },
+      "inventory": {
+        "schema": 1,
+        "generatedAt": 1795083076,
+        "host": "",
+        "conversations": [
+          {
+            "id": "c_1df558b3f35c43a3",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "claude-shinsoku",
+            "directory": "/work/Shinsoku",
+            "agent": "claude",
+            "kind": "agent",
+            "state": "done",
+            "stateSource": "hook",
+            "since": 1795083001,
+            "message": "",
+            "route": {
+              "version": 1,
+              "agent": "claude",
+              "thread": "00000005-0000-4000-8000-000000000000",
+              "title": "claude-shinsoku",
+              "multiplexer": "hc",
+              "session": "claude-shinsoku",
+              "window": "t2",
+              "route": "",
+              "binary": ""
+            }
+          },
+          {
+            "id": "c_5f95c3cde5f5defe",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "sk-i3",
+            "directory": "/work/Shinsoku",
+            "agent": "claude",
+            "kind": "agent",
+            "state": "working",
+            "stateSource": "hook",
+            "since": 1795083076,
+            "message": "",
+            "parent": "c_1df558b3f35c43a3",
+            "route": {
+              "version": 1,
+              "agent": "claude",
+              "thread": "00000005-0000-4000-8000-000000000001",
+              "title": "sk-i3",
+              "multiplexer": "hc",
+              "session": "sk-i3",
+              "window": "t3",
+              "route": "",
+              "binary": "",
+              "parent": "t2",
+              "parentTitle": "claude-shinsoku"
+            }
+          }
+        ],
+        "errors": []
+      },
+      "kinds": [
+        {
+          "multiplexer": "hc",
+          "window": "t2",
+          "kind": "agent"
+        },
+        {
+          "multiplexer": "hc",
+          "window": "t3",
+          "kind": "agent"
+        }
+      ],
+      "rows": [
+        "e151b52652cf61a12b3a18713da6f833",
+        "e7a10b6ed7544106005cb7632e49c8be"
+      ],
+      "live": {
+        "shows": 0,
+        "event": "1fe2b864ad9a094f478ac06af70c094725fe4704202f2442b63978cc87981e52",
+        "session": "e7a10b6ed7544106005cb7632e49c8be",
+        "category": "task_complete",
+        "state": "done"
+      }
+    },
+    {
+      "input": 2,
+      "at": "2026-11-19T10:11:46Z",
+      "sessions": {
+        "e7a10b6ed7544106005cb7632e49c8be": "done"
+      },
+      "inventory": {
+        "schema": 1,
+        "generatedAt": 1795083106,
+        "host": "",
+        "conversations": [
+          {
+            "id": "c_1df558b3f35c43a3",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "claude-shinsoku",
+            "directory": "/work/Shinsoku",
+            "agent": "claude",
+            "kind": "agent",
+            "state": "done",
+            "stateSource": "hook",
+            "since": 1795083001,
+            "message": "",
+            "route": {
+              "version": 1,
+              "agent": "claude",
+              "thread": "00000005-0000-4000-8000-000000000000",
+              "title": "claude-shinsoku",
+              "multiplexer": "hc",
+              "session": "claude-shinsoku",
+              "window": "t2",
+              "route": "",
+              "binary": ""
+            }
+          },
+          {
+            "id": "c_5f95c3cde5f5defe",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "sk-i3",
+            "directory": "/work/Shinsoku",
+            "agent": null,
+            "kind": "shell",
+            "state": "idle",
+            "stateSource": "none",
+            "since": 1763540000,
+            "message": "",
+            "parent": "c_1df558b3f35c43a3",
+            "route": {
+              "version": 1,
+              "agent": "",
+              "thread": "",
+              "title": "sk-i3",
+              "multiplexer": "hc",
+              "session": "sk-i3",
+              "window": "t3",
+              "route": "",
+              "binary": "",
+              "parent": "t2",
+              "parentTitle": "claude-shinsoku"
+            }
+          }
+        ],
+        "errors": []
+      },
+      "kinds": [
+        {
+          "multiplexer": "hc",
+          "window": "t2",
+          "kind": "agent"
+        },
+        {
+          "multiplexer": "hc",
+          "window": "t3",
+          "kind": "shell"
+        }
+      ],
+      "rows": [
+        "e7a10b6ed7544106005cb7632e49c8be"
+      ],
+      "live": {
+        "shows": 1,
+        "event": "e9bb2e51d9a38fe5a87337edb9a3daaefc30c2576f81e133b010629c9825cb1c",
+        "session": "e151b52652cf61a12b3a18713da6f833",
+        "category": "task_started",
+        "state": "running"
+      }
+    },
+    {
+      "tap": 0,
+      "at": "2026-11-19T10:11:57Z",
+      "read": "row",
+      "inventory": {
+        "schema": 1,
+        "generatedAt": 1795083117,
+        "host": "",
+        "conversations": [
+          {
+            "id": "c_1df558b3f35c43a3",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "claude-shinsoku",
+            "directory": "/work/Shinsoku",
+            "agent": "claude",
+            "kind": "agent",
+            "state": "done",
+            "stateSource": "hook",
+            "since": 1795083001,
+            "message": "",
+            "route": {
+              "version": 1,
+              "agent": "claude",
+              "thread": "00000005-0000-4000-8000-000000000000",
+              "title": "claude-shinsoku",
+              "multiplexer": "hc",
+              "session": "claude-shinsoku",
+              "window": "t2",
+              "route": "",
+              "binary": ""
+            }
+          },
+          {
+            "id": "c_5f95c3cde5f5defe",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "sk-i3",
+            "directory": "/work/Shinsoku",
+            "agent": null,
+            "kind": "shell",
+            "state": "idle",
+            "stateSource": "none",
+            "since": 1763540000,
+            "message": "",
+            "parent": "c_1df558b3f35c43a3",
+            "route": {
+              "version": 1,
+              "agent": "",
+              "thread": "",
+              "title": "sk-i3",
+              "multiplexer": "hc",
+              "session": "sk-i3",
+              "window": "t3",
+              "route": "",
+              "binary": "",
+              "parent": "t2",
+              "parentTitle": "claude-shinsoku"
+            }
+          }
+        ],
+        "errors": []
+      },
+      "kinds": [
+        {
+          "multiplexer": "hc",
+          "window": "t2",
+          "kind": "agent"
+        },
+        {
+          "multiplexer": "hc",
+          "window": "t3",
+          "kind": "shell"
+        }
+      ],
+      "rows": [
+        "e7a10b6ed7544106005cb7632e49c8be"
+      ],
+      "live": {
+        "shows": 1,
+        "event": "e9bb2e51d9a38fe5a87337edb9a3daaefc30c2576f81e133b010629c9825cb1c",
+        "session": "e151b52652cf61a12b3a18713da6f833",
+        "category": "task_started",
+        "state": "running"
+      }
+    }
+  ],
+  "expect": {
+    "fixed": "ShinphonyHook trace-findings (F1b, F2)",
+    "pushes": [
+      {
+        "input": 0,
+        "host": "e64ea8a65e17",
+        "session": "e7a10b6ed7544106005cb7632e49c8be",
+        "category": "task_complete",
+        "route": {
+          "multiplexer": "hc",
+          "window": "t2"
+        }
+      },
+      {
+        "input": 1,
+        "host": "e64ea8a65e17",
+        "session": "e151b52652cf61a12b3a18713da6f833",
+        "category": "task_started",
+        "route": null
+      },
+      {
+        "input": 2,
+        "host": "e64ea8a65e17",
+        "session": "e151b52652cf61a12b3a18713da6f833",
+        "category": "session_ended",
+        "route": {
+          "multiplexer": "hc",
+          "window": "t3"
+        }
+      }
+    ],
+    "rules": [
+      "d11",
+      "one_pane_per_session"
+    ],
+    "taps": [
+      {
+        "tap": 0,
+        "push": 0,
+        "pane": {
+          "multiplexer": "hc",
+          "window": "t2"
+        }
+      }
+    ],
+    "rows": [
+      {
+        "session": "e7a10b6ed7544106005cb7632e49c8be"
+      }
+    ],
+    "liveActivity": [
+      {
+        "input": 0,
+        "shows": 0,
+        "session": "e7a10b6ed7544106005cb7632e49c8be"
+      },
+      {
+        "input": 1,
+        "shows": 0,
+        "session": "e7a10b6ed7544106005cb7632e49c8be"
+      },
+      {
+        "input": 2,
+        "shows": 1,
+        "session": "e151b52652cf61a12b3a18713da6f833"
+      }
+    ],
+    "kinds": [
+      {
+        "multiplexer": "hc",
+        "window": "t2",
+        "kind": "agent"
+      },
+      {
+        "multiplexer": "hc",
+        "window": "t3",
+        "kind": "agent"
+      }
+    ]
+  }
+}

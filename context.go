@@ -29,10 +29,14 @@ type hookSource struct {
 	Tmux      string `json:"tmux,omitempty"`
 	Pane      string `json:"pane,omitempty"`
 	CodexHome string `json:"codexHome,omitempty"`
+	RexBlock  string `json:"rexBlock,omitempty"`
 }
 type taskContext struct {
-	Version     int    `json:"version"`
-	Agent       string `json:"agent"`
+	Version int    `json:"version"`
+	Agent   string `json:"agent"`
+	// Thread is the agent's raw session id. The App derives the event's
+	// details.session from it as sessionKey(agent, thread), pinned by
+	// testdata/session_keys.json.
 	Thread      string `json:"thread"`
 	Title       string `json:"title"`
 	Multiplexer string `json:"multiplexer"`
@@ -47,6 +51,7 @@ type taskContext struct {
 	Parent      string `json:"parent,omitempty"`
 	ParentTitle string `json:"parentTitle,omitempty"`
 	Space       string `json:"space,omitempty"`
+	Rex *rexRoute `json:"rex,omitempty"`
 }
 type localSnapshot struct {
 	Hc *hcTarget `json:"hc,omitempty"`
@@ -63,6 +68,9 @@ type localSnapshot struct {
 	PanePID    string `json:"panePid"`
 	AgentPID   int    `json:"agentPid"`
 	AgentStart string `json:"agentStart"`
+	// AgentStartSource: where AgentStart came from, "ps" or "cache" (traced,
+	// not stored).
+	AgentStartSource string `json:"-"`
 }
 type taskContextKey struct{}
 
@@ -128,21 +136,25 @@ func tmuxOutput(ctx context.Context, args ...string) (string, error) {
 }
 func processUnderPane(ctx context.Context, pid int, pane string) bool {
 	target, e := strconv.Atoi(pane)
-	if e != nil || target <= 1 {
-		return false
+	return e == nil && paneDepth(ctx, pid, target) >= 0
+}
+
+func paneDepth(ctx context.Context, pid, target int) int {
+	if target <= 1 {
+		return -1
 	}
 	seen := map[int]bool{}
 	for n := 0; n < 24 && pid > 1; n++ {
 		if pid == target {
-			return true
+			return n
 		}
 		if seen[pid] {
-			return false
+			return -1
 		}
 		seen[pid] = true
 		pid = processParent(ctx, pid)
 	}
-	return false
+	return -1
 }
 func codexTitle(home, thread string) string {
 	if home == "" {
@@ -183,81 +195,125 @@ func codexTitle(home, thread string) string {
 	}
 	return ""
 }
+
+// runningBinaryDigest is the digest of the immutable, SHA256-named daemon binary
+// a route replays through. A plain build has none, so it captures no route.
+// The pipeline harness replaces it; production never does.
+var runningBinaryDigest = func() (string, bool) {
+	exe, e := os.Executable()
+	if e != nil {
+		return "", false
+	}
+	return managedBinaryDigest(exe)
+}
+
+// captureTmux runs tmux for captureContext. The pipeline harness replaces it
+// with a fake server; production always runs the real tmux.
+var captureTmux = tmuxOutput
+
+// agentRouteTitle is a route's title when nothing better names the
+// conversation: the agent and the start of its id.
+func agentRouteTitle(agent, thread string) string {
+	name := map[string]string{"codex": "Codex", "claude": "Claude Code", "dsh": "dsh", "agy": "Antigravity"}[agent]
+	if name == "" {
+		name = agent
+	}
+	return name + " · " + thread[:min(8, len(thread))]
+}
+
+// captureContext records the tap route of an event for any agent that runs
+// in hc or tmux. The checks do not depend on the agent: the reporting process
+// must run under the pane, and the route replays only through the managed
+// binary.
 func captureContext(parent context.Context, s *hookSource, event, dir string) *localSnapshot {
-	if s == nil || s.Agent != "codex" || !identifier.MatchString(s.Thread) {
-		return nil
+	c, _ := captureContextWhy(parent, s, event, dir)
+	return c
+}
+
+// captureContextWhy is captureContext with the reason of every early return
+// (trace-v1.md, step route). H1: no return without a reason.
+func captureContextWhy(parent context.Context, s *hookSource, event, dir string) (*localSnapshot, string) {
+	if s == nil {
+		return nil, "route.no_source"
+	}
+	if !identifier.MatchString(s.Thread) {
+		return nil, "route.invalid_thread"
+	}
+	if s.RexBlock != "" {
+		return captureNestedRexWhy(parent, s, event, dir)
 	}
 	if s.HcAddress != "" || s.HcSocket != "" {
-		exe, e := os.Executable()
-		if e != nil {
-			return nil
-		}
-		binary, ok := managedBinaryDigest(exe)
+		binary, ok := runningBinaryDigest()
 		if !ok {
-			return nil
+			return nil, "route.no_managed_binary"
 		}
-		return boundedHcContext(parent, s, event, binary)
+		return boundedHcContextWhy(parent, s, event, binary)
 	}
 	if !regexp.MustCompile(`^%[0-9]+$`).MatchString(s.Pane) {
-		return nil
+		return nil, "route.tmux_invalid_pane"
 	}
 	// TMUX is socket,pid,index. Split from the right because a socket path may contain commas.
 	parts := strings.Split(s.Tmux, ",")
 	if len(parts) < 3 {
-		return nil
+		return nil, "route.tmux_invalid_env"
 	}
 	socket := strings.Join(parts[:len(parts)-2], ",")
 	if !filepath.IsAbs(socket) || len(socket) > 1024 {
-		return nil
+		return nil, "route.tmux_invalid_socket"
 	}
-	ctx, cancel := context.WithTimeout(parent, 1200*time.Millisecond)
+	ctx, cancel := context.WithTimeout(parent, captureBudget)
 	defer cancel()
 	run := func(args ...string) (string, error) {
-		return tmuxOutput(ctx, append([]string{"-S", socket}, args...)...)
+		return captureTmux(ctx, append([]string{"-S", socket}, args...)...)
 	}
 	raw, e := run("display-message", "-p", "-t", s.Pane, "#{pid}\t#{session_id}\t#{window_id}\t#{pane_id}\t#{pane_pid}\t#{session_name}\t#{window_name}")
 	if e != nil {
-		return nil
+		return nil, "route.tmux_unavailable"
 	}
 	p := strings.Split(strings.TrimSuffix(raw, "\n"), "\t")
-	if len(p) != 7 || p[3] != s.Pane {
-		return nil
+	if len(p) != 7 {
+		return nil, "route.tmux_bad_reply"
+	}
+	if p[3] != s.Pane {
+		return nil, "route.tmux_pane_mismatch"
 	}
 	if !regexp.MustCompile(`^[0-9]+$`).MatchString(p[0]) || !regexp.MustCompile(`^\$[0-9]+$`).MatchString(p[1]) || !regexp.MustCompile(`^@[0-9]+$`).MatchString(p[2]) {
-		return nil
+		return nil, "route.tmux_bad_reply"
 	}
 	if !processUnderPane(ctx, s.ParentPID, p[4]) {
-		return nil
+		return nil, "route.agent_not_under_pane"
 	}
-	started := processStart(ctx, s.ParentPID)
+	started, startSource := agentStartTime(ctx, s.ParentPID, s.Thread)
 	if started == "" {
-		return nil
+		return nil, "route.agent_start_unknown"
 	}
-	exe, e := os.Executable()
-	if e != nil {
-		return nil
-	}
-	binary, ok := managedBinaryDigest(exe)
+	binary, ok := runningBinaryDigest()
 	if !ok {
-		return nil
+		return nil, "route.no_managed_binary"
 	}
-	title := codexTitle(s.CodexHome, s.Thread)
+	title := ""
+	if s.Agent == "codex" {
+		title = codexTitle(s.CodexHome, s.Thread)
+	}
 	if title == "" {
-		title = "Codex · " + s.Thread[:min(8, len(s.Thread))]
+		title = agentRouteTitle(s.Agent, s.Thread)
 	}
-	c := &localSnapshot{taskContext: taskContext{Version: 1, Agent: s.Agent, Thread: s.Thread, Title: title, Multiplexer: "tmux", Session: cleanLabel(p[5], 80), Window: cleanLabel(p[6], 80), Route: event, Binary: binary}, Socket: socket, ServerPID: p[0], SessionID: p[1], WindowID: p[2], PaneID: p[3], PanePID: p[4], AgentPID: s.ParentPID, AgentStart: started}
+	c := &localSnapshot{taskContext: taskContext{Version: 1, Agent: s.Agent, Thread: s.Thread, Title: title, Multiplexer: "tmux", Session: cleanLabel(p[5], 80), Window: cleanLabel(p[6], 80), Route: event, Binary: binary}, Socket: socket, ServerPID: p[0], SessionID: p[1], WindowID: p[2], PaneID: p[3], PanePID: p[4], AgentPID: s.ParentPID, AgentStart: started, AgentStartSource: startSource}
 	if text, e := run("capture-pane", "-p", "-J", "-t", s.Pane, "-S", "-8"); e == nil {
 		lines := strings.Split(strings.TrimSpace(text), "\n")
 		lines = lines[max(0, len(lines)-6):]
 		c.Preview = cleanText(strings.Join(lines, "\n"), 700)
 	}
-	return c
+	return c, traceOK
 }
 func (q *queue) initContexts() error {
 	_, e := q.db.Exec(`CREATE TABLE IF NOT EXISTS task_contexts(route_key TEXT PRIMARY KEY, snapshot TEXT NOT NULL, updated INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS task_context_events(event_id TEXT PRIMARY KEY, route_key TEXT NOT NULL, thread TEXT NOT NULL, updated INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS hc_presence(profile TEXT PRIMARY KEY, target TEXT NOT NULL, expires INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS task_presence(profile TEXT PRIMARY KEY, tty TEXT NOT NULL, expires INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS rex_presence(profile TEXT PRIMARY KEY, target TEXT NOT NULL, expires INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS rex_status(block TEXT NOT NULL, id TEXT NOT NULL, state TEXT NOT NULL, started INTEGER NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(block,id));
+ CREATE TABLE IF NOT EXISTS rex_owners(block TEXT PRIMARY KEY, updated INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS recent_sessions(profile TEXT PRIMARY KEY, snapshot TEXT NOT NULL, updated INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS workspace_paths(id TEXT PRIMARY KEY, files TEXT NOT NULL, git TEXT NOT NULL, updated INTEGER NOT NULL);`)
 	return e
@@ -292,9 +348,20 @@ func (q *queue) saveContext(c *localSnapshot, now int64) error {
 	}
 	return tx.Commit()
 }
+func (q *queue) binaryChanged(c *localSnapshot, now int64) bool {
+	var raw string
+	if q.db.QueryRow("SELECT snapshot FROM task_contexts WHERE route_key=? AND updated>?", snapshotRouteKey(c), now-86400).Scan(&raw) != nil {
+		return false
+	}
+	var previous localSnapshot
+	return json.Unmarshal([]byte(raw), &previous) == nil && previous.Binary != c.Binary
+}
 func (q *queue) contextForEvent(id string) *localSnapshot {
+	return q.contextForEventAt(id, time.Now())
+}
+func (q *queue) contextForEventAt(id string, now time.Time) *localSnapshot {
 	var raw, thread string
-	e := q.db.QueryRow(`SELECT c.snapshot,e.thread FROM task_context_events e JOIN task_contexts c ON c.route_key=e.route_key WHERE e.event_id=? AND c.updated>? AND e.updated>?`, id, time.Now().Unix()-86400, time.Now().Unix()-86400).Scan(&raw, &thread)
+	e := q.db.QueryRow(`SELECT c.snapshot,e.thread FROM task_context_events e JOIN task_contexts c ON c.route_key=e.route_key WHERE e.event_id=? AND c.updated>? AND e.updated>?`, id, now.Unix()-86400, now.Unix()-86400).Scan(&raw, &thread)
 	if e != nil {
 		return nil
 	}

@@ -11,8 +11,10 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -57,6 +59,7 @@ func ensureServiceMode(dir, creds string, automatic bool) error {
 			return e
 		}
 	}
+	_ = ensureUpdatesConfigured(dir)
 	exe, err := serviceExecutable(dir)
 	if err != nil {
 		return err
@@ -77,10 +80,10 @@ func ensureServiceMode(dir, creds string, automatic bool) error {
 		Credentials     string `json:"credentialsDirectory"`
 		ReleaseSequence int64  `json:"releaseSequence"`
 	}
-	if r.StatusCode != 200 || json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&status) != nil || status.Credentials != creds {
+	if r.StatusCode != 200 || json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&status) != nil || !sameServicePath(runtime.GOOS, status.Credentials, creds) {
 		return errors.New("service_upgrade_requires_recovery")
 	}
-	if status.Executable == exe {
+	if sameServicePath(runtime.GOOS, status.Executable, exe) {
 		if !automatic {
 			// The registration itself may be older than this binary's rules
 			// (TF 161: a Windows task that opens a console window).
@@ -96,7 +99,7 @@ func ensureServiceMode(dir, creds string, automatic bool) error {
 		return errors.New("release_sequence_conflict")
 	}
 	old := status.Executable
-	if filepath.Dir(old) != filepath.Clean(dir) || privatePath(old, false) != nil {
+	if !sameServiceDir(runtime.GOOS, old, dir) || privatePath(old, false) != nil {
 		return errors.New("service_upgrade_requires_recovery")
 	}
 	data, err := os.ReadFile(old)
@@ -196,7 +199,7 @@ func awaitService(dir string) error {
 			}
 			decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&status)
 			resp.Body.Close()
-			if resp.StatusCode == 200 && decodeErr == nil && status.Executable == expected {
+			if resp.StatusCode == 200 && decodeErr == nil && sameServicePath(runtime.GOOS, status.Executable, expected) {
 				return nil
 			}
 		}
@@ -273,4 +276,37 @@ func serviceExecutable(dir string) (string, error) {
 		return "", closeErr
 	}
 	return path, privatePath(path, false)
+}
+
+// tailBuffer keeps the last limit bytes written to it, so a supervisor that runs
+// for hours does not grow with its worker's output.
+type tailBuffer struct {
+	buf   []byte
+	limit int
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.buf = append(t.buf, p...)
+	if len(t.buf) > t.limit {
+		t.buf = append(t.buf[:0], t.buf[len(t.buf)-t.limit:]...)
+	}
+	return len(p), nil
+}
+
+func sameServicePath(goos, a, b string) bool {
+	if a == "" || b == "" {
+		return a == b
+	}
+	if goos != "windows" {
+		return path.Clean(a) == path.Clean(b)
+	}
+	clean := func(p string) string { return path.Clean(strings.ReplaceAll(p, `\`, "/")) }
+	return strings.EqualFold(clean(a), clean(b))
+}
+
+func sameServiceDir(goos, executable, dir string) bool {
+	if goos == "windows" {
+		executable = strings.ReplaceAll(executable, `\`, "/")
+	}
+	return sameServicePath(goos, path.Dir(executable), dir)
 }

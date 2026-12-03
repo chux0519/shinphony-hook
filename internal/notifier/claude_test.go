@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -120,6 +122,112 @@ func TestStripClaudeUntouched(t *testing.T) {
 	for _, raw := range []string{``, `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"x"}]}]}}`, "{\n  \"a\": 1\n}"} {
 		if out, e := stripClaude([]byte(raw)); e != nil || string(out) != raw {
 			t.Fatal(raw, string(out), e)
+		}
+	}
+}
+
+// Lab finding A (iter-20261120-p3-lab): Claude's answer in the terminal fires
+// only PostToolUse, so it is installed for every tool. The user's own
+// PostToolUse hooks stay; install is idempotent; strip restores the file
+// byte for byte.
+func TestClaudeInstallsPostToolUseForEveryTool(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("not installed on Windows (TestClaudeTargetPerOS)")
+	}
+	s := fixtureStore(t)
+	p := filepath.Join(s.dir, "settings.json")
+	exe := filepath.Join(s.dir, "notify")
+	original := []byte(`{"hooks":{"PostToolUse":[{"matcher":"Edit|Write","hooks":[{"type":"command","command":"prettier --write"}]}]}}`)
+	os.WriteFile(p, original, 0600)
+	var once []byte
+	for i := 0; i < 2; i++ {
+		if e := s.configureAgent("claude", p, exe, true, proposedClaude); e != nil {
+			t.Fatal(e)
+		}
+		raw, _ := os.ReadFile(p)
+		if i == 1 && string(raw) != string(once) {
+			t.Fatalf("a second install changed the file:\n%s\n%s", once, raw)
+		}
+		once = raw
+	}
+	var doc struct {
+		Hooks map[string][]struct {
+			Matcher string `json:"matcher"`
+			Hooks   []struct {
+				Command string `json:"command"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	json.Unmarshal(once, &doc)
+	ours, theirs := "", false
+	for _, g := range doc.Hooks["PostToolUse"] {
+		for _, h := range g.Hooks {
+			if strings.HasSuffix(h.Command, " claude-hook-all") {
+				ours = g.Matcher
+			}
+			theirs = theirs || (h.Command == "prettier --write" && g.Matcher == "Edit|Write")
+		}
+	}
+	if ours != "*" || !theirs {
+		t.Fatalf("PostToolUse: ours matcher %q, the user's kept %v: %s", ours, theirs, once)
+	}
+	if e := s.uninstallAgent("claude"); e != nil {
+		t.Fatal(e)
+	}
+	if raw, _ := os.ReadFile(p); string(raw) != string(original) {
+		t.Fatalf("not an exact restore:\n%s", raw)
+	}
+}
+
+func sameJSON(a, b []byte) bool {
+	var x, y any
+	return json.Unmarshal(a, &x) == nil && json.Unmarshal(b, &y) == nil && reflect.DeepEqual(x, y)
+}
+
+// Per OS: PostToolUse ('*') only where a hook is a direct exec; Windows runs
+// each handler through PowerShell, so it is not installed there. Each target
+// is idempotent and strips back to the original bytes, and strip removes our
+// handlers from every event (an upgrade or downgrade across the change).
+func TestClaudeTargetPerOS(t *testing.T) {
+	original := []byte(`{"hooks":{"PostToolUse":[{"matcher":"Edit|Write","hooks":[{"type":"command","command":"prettier --write"}]}]}}`)
+	for _, goos := range []string{"darwin", "linux", "windows"} {
+		target := claudeTarget(goos)
+		once, err := target.propose(original, "/opt/shinphony/shinphony-hook")
+		if err != nil {
+			t.Fatal(goos, err)
+		}
+		// A reinstall is strip then propose, as configureAgent does.
+		stripped, err := target.strip(once)
+		if err != nil {
+			t.Fatal(goos, err)
+		}
+		twice, err := target.propose(stripped, "/opt/shinphony/shinphony-hook")
+		if err != nil || !sameJSON(twice, once) {
+			t.Fatalf("%s: a second install changed the file: %v", goos, err)
+		}
+		var doc struct {
+			Hooks map[string][]struct {
+				Matcher string `json:"matcher"`
+				Hooks   []struct {
+					Command string `json:"command"`
+				} `json:"hooks"`
+			} `json:"hooks"`
+		}
+		json.Unmarshal(once, &doc)
+		ours := false
+		for _, g := range doc.Hooks["PostToolUse"] {
+			for _, h := range g.Hooks {
+				ours = ours || strings.Contains(h.Command, "claude-hook-all")
+			}
+		}
+		if ours != (goos != "windows") {
+			t.Fatalf("%s: our PostToolUse installed = %v", goos, ours)
+		}
+		for _, strip := range []hookTarget{target, claudeTarget("darwin"), claudeTarget("windows")} {
+			back, err := strip.strip(once)
+			if err != nil || !sameJSON(back, original) {
+				t.Fatalf("%s: strip did not restore the original: %s %v", goos, back, err)
+			}
 		}
 	}
 }

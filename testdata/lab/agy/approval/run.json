@@ -1,0 +1,147 @@
+{
+  "schema": 1,
+  "agent": "agy",
+  "scenario": "approval",
+  "recorded": "2026-11-20",
+  "model": "gemini-3.8-flash-low",
+  "pairing": "private",
+  "faults": {},
+  "terminals": [
+    {
+      "mux": "hc",
+      "address": "t29d",
+      "name": "lab-agy-approval-98083",
+      "parent": "t284",
+      "exit": 0,
+      "row": {
+        "address": "t29d",
+        "name": "lab-agy-approval-98083",
+        "state": "live",
+        "reason": null,
+        "created_ms": 1795181898088,
+        "status_ms": 0,
+        "pid": 0,
+        "cwd": "<repo>",
+        "parent": "t284",
+        "labels": {
+          "where": "Shinphony / 1"
+        },
+        "status": null,
+        "foreground": null
+      }
+    }
+  ],
+  "outcome": {
+    "checks": [
+      {
+        "name": "agent ran (3 hook payloads)",
+        "result": "PASS"
+      },
+      {
+        "name": "every input decided or has a reason (5 inputs, skipped: tool_open×1)",
+        "result": "PASS"
+      },
+      {
+        "name": "the relay accepted every push (4 sent)",
+        "result": "PASS"
+      },
+      {
+        "name": "scenario pushes: session_started task_started approval_required task_complete",
+        "result": "PASS"
+      },
+      {
+        "name": "one ask, one Needs you banner",
+        "result": "PASS"
+      },
+      {
+        "name": "the denial ends Needs you: a silent task_complete \"Denied: …\"",
+        "result": "PASS"
+      },
+      {
+        "name": "agy 1.5.13 (pinned): the asked step is WAITING (9), running 1.5.13",
+        "result": "PASS"
+      },
+      {
+        "name": "one row per session (1 sessions, 1 panes)",
+        "result": "PASS"
+      },
+      {
+        "name": "D11: every push has a route (4 pushes)",
+        "result": "PASS"
+      },
+      {
+        "name": "one pane per session",
+        "result": "PASS"
+      },
+      {
+        "name": "pushes match the model (input, host, category, route)",
+        "result": "PASS"
+      },
+      {
+        "name": "taps open the pane (notification, Live Activity, row; early and late)",
+        "result": "PASS"
+      },
+      {
+        "name": "lifecycle events never take the Live Activity",
+        "result": "PASS"
+      },
+      {
+        "name": "no pairing retired",
+        "result": "PASS"
+      },
+      {
+        "name": "the pane is named",
+        "result": "PASS"
+      },
+      {
+        "name": "the phone knows the host and opens every push (4 alerts, 3 Live Activity updates)",
+        "result": "PASS"
+      },
+      {
+        "name": "the real agent configs and Hook are untouched",
+        "result": "PASS"
+      },
+      {
+        "name": "the Hook's reader leaves agy's db and -wal byte-identical",
+        "result": "PASS",
+        "detail": "1 db(s); the -shm is SQLite's shared index, where readers take read marks"
+      }
+    ],
+    "pushes": [
+      "session_started",
+      "task_started",
+      "approval_required",
+      "task_complete"
+    ]
+  },
+  "agySteps": [
+    {
+      "offsetMs": -164,
+      "conversation": "c6925e65-5ce1-42be-9fbd-71990e8aae4a",
+      "step": 0,
+      "type": 14,
+      "status": 3
+    },
+    {
+      "offsetMs": 2440,
+      "conversation": "c6925e65-5ce1-42be-9fbd-71990e8aae4a",
+      "step": 1,
+      "type": 15,
+      "status": 3
+    },
+    {
+      "offsetMs": 2440,
+      "conversation": "c6925e65-5ce1-42be-9fbd-71990e8aae4a",
+      "step": 2,
+      "type": 132,
+      "status": 9
+    },
+    {
+      "offsetMs": 4792,
+      "conversation": "c6925e65-5ce1-42be-9fbd-71990e8aae4a",
+      "step": 2,
+      "type": 132,
+      "status": 6
+    }
+  ]
+}

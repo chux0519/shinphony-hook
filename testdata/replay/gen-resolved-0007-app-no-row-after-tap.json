@@ -1,0 +1,1588 @@
+{
+  "v": 1,
+  "name": "gen-resolved-0007-app-no-row-after-tap",
+  "note": "Shrunk from gen-resolved-v1 seed 7 (9 to 4 inputs), keeping: tap 1 (notification): row \"done\", and the tap's read does not list session 20c144a8",
+  "created": "2026-11-19T18:30:00Z",
+  "window": {
+    "from": "2026-11-19T10:04:49Z",
+    "to": "2026-11-19T10:05:48Z"
+  },
+  "pairing": "plain",
+  "world": {
+    "hc": {
+      "terminals": [
+        {
+          "address": "t2",
+          "name": "claude-i3-region",
+          "createdMs": 1763540000000
+        },
+        {
+          "address": "t3",
+          "name": "sk-i3",
+          "createdMs": 1763540000000,
+          "parent": "t2"
+        }
+      ]
+    },
+    "pairings": [
+      {
+        "profile": "ssh-pair-now",
+        "host": "01009762e565",
+        "hostId": "mac-7-now",
+        "pairing": "plain",
+        "stale": false,
+        "fate": "current"
+      },
+      {
+        "profile": "default",
+        "host": "7d07ebeeb987",
+        "hostId": "mac-7-old-0",
+        "pairing": "plain",
+        "stale": true,
+        "fate": "forgotten"
+      }
+    ],
+    "app": {
+      "hosts": [
+        "01009762e565"
+      ],
+      "liveActivity": "7d07ebeeb987"
+    }
+  },
+  "hook": [
+    {
+      "v": 1,
+      "at": "2026-11-19T10:04:49Z",
+      "layer": "hook",
+      "event": "082cf81adb2ddd3322fa97c972e9038ee9135b53f7f3bcba8e62c969215d829f",
+      "session": "20c144a8badc21d5ff258259220260a0",
+      "step": "input",
+      "outcome": "ok",
+      "data": {
+        "event": {
+          "agent": "claude",
+          "kind": "approval",
+          "mux": "hc",
+          "project": "i3-region",
+          "session": "20c144a8badc21d5ff258259220260a0",
+          "source": {
+            "agent": "claude",
+            "hcAddress": "t3",
+            "hcSession": "default",
+            "hcSocket": "<home>/c.sock",
+            "parentPid": 4242,
+            "thread": "00000007-0000-4000-8000-000000000001"
+          },
+          "title": {
+            "len": 11,
+            "sha": "fc40c006"
+          }
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:04:49Z",
+      "layer": "hook",
+      "event": "082cf81adb2ddd3322fa97c972e9038ee9135b53f7f3bcba8e62c969215d829f",
+      "session": "20c144a8badc21d5ff258259220260a0",
+      "step": "deliver",
+      "outcome": "ok",
+      "reason": "deliver.accepted",
+      "data": {
+        "at": 1795082689000,
+        "attempt": 1,
+        "code": "accepted",
+        "host": "7d07ebeeb987",
+        "pairing": "plain",
+        "push": {
+          "category": "approval_required",
+          "details": {
+            "agent": "claude",
+            "category": "approval_required",
+            "lines": [
+              {
+                "len": 11,
+                "sha": "fc40c006"
+              }
+            ],
+            "project": "i3-region",
+            "route": {
+              "agent": "claude",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "multiplexer": "hc",
+              "parent": "t2",
+              "parentTitle": "claude-i3-region",
+              "route": "082cf81adb2ddd3322fa97c972e9038ee9135b53f7f3bcba8e62c969215d829f",
+              "session": "sk-i3",
+              "thread": "00000007-0000-4000-8000-000000000001",
+              "title": "sk-i3",
+              "version": 1,
+              "window": "t3"
+            },
+            "session": "20c144a8badc21d5ff258259220260a0",
+            "title": {
+              "len": 11,
+              "sha": "fc40c006"
+            },
+            "visibility": "banner"
+          },
+          "eventId": "082cf81adb2ddd3322fa97c972e9038ee9135b53f7f3bcba8e62c969215d829f",
+          "liveActivityRoute": {
+            "agent": "claude",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "multiplexer": "hc",
+            "parent": "t2",
+            "parentTitle": "claude-i3-region",
+            "route": "082cf81adb2ddd3322fa97c972e9038ee9135b53f7f3bcba8e62c969215d829f",
+            "session": "sk-i3",
+            "thread": "00000007-0000-4000-8000-000000000001",
+            "title": "sk-i3",
+            "version": 1,
+            "window": "t3"
+          },
+          "silent": false,
+          "status": "attention"
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:04:49Z",
+      "layer": "relay",
+      "event": "082cf81adb2ddd3322fa97c972e9038ee9135b53f7f3bcba8e62c969215d829f",
+      "session": "20c144a8badc21d5ff258259220260a0",
+      "step": "accept",
+      "outcome": "ok",
+      "data": {
+        "host": "7d07ebeeb987",
+        "status": 202
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:04:49Z",
+      "layer": "hook",
+      "event": "082cf81adb2ddd3322fa97c972e9038ee9135b53f7f3bcba8e62c969215d829f",
+      "session": "20c144a8badc21d5ff258259220260a0",
+      "step": "deliver",
+      "outcome": "ok",
+      "reason": "deliver.accepted",
+      "data": {
+        "at": 1795082689000,
+        "attempt": 1,
+        "code": "accepted",
+        "host": "01009762e565",
+        "pairing": "plain",
+        "push": {
+          "category": "approval_required",
+          "details": {
+            "agent": "claude",
+            "category": "approval_required",
+            "lines": [
+              {
+                "len": 11,
+                "sha": "fc40c006"
+              }
+            ],
+            "project": "i3-region",
+            "route": {
+              "agent": "claude",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "multiplexer": "hc",
+              "parent": "t2",
+              "parentTitle": "claude-i3-region",
+              "route": "082cf81adb2ddd3322fa97c972e9038ee9135b53f7f3bcba8e62c969215d829f",
+              "session": "sk-i3",
+              "thread": "00000007-0000-4000-8000-000000000001",
+              "title": "sk-i3",
+              "version": 1,
+              "window": "t3"
+            },
+            "session": "20c144a8badc21d5ff258259220260a0",
+            "title": {
+              "len": 11,
+              "sha": "fc40c006"
+            },
+            "visibility": "banner"
+          },
+          "eventId": "082cf81adb2ddd3322fa97c972e9038ee9135b53f7f3bcba8e62c969215d829f",
+          "liveActivityRoute": {
+            "agent": "claude",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "multiplexer": "hc",
+            "parent": "t2",
+            "parentTitle": "claude-i3-region",
+            "route": "082cf81adb2ddd3322fa97c972e9038ee9135b53f7f3bcba8e62c969215d829f",
+            "session": "sk-i3",
+            "thread": "00000007-0000-4000-8000-000000000001",
+            "title": "sk-i3",
+            "version": 1,
+            "window": "t3"
+          },
+          "silent": false,
+          "status": "attention"
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:04:49Z",
+      "layer": "relay",
+      "event": "082cf81adb2ddd3322fa97c972e9038ee9135b53f7f3bcba8e62c969215d829f",
+      "session": "20c144a8badc21d5ff258259220260a0",
+      "step": "accept",
+      "outcome": "ok",
+      "data": {
+        "host": "01009762e565",
+        "status": 202
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:05:02.666666666Z",
+      "layer": "hook",
+      "event": "ab800d922a01f3a9f47413396232551549c4d7dc74563f2438f443abdd443e6c",
+      "session": "20c144a8badc21d5ff258259220260a0",
+      "step": "input",
+      "outcome": "ok",
+      "data": {
+        "event": {
+          "agent": "claude",
+          "body": {
+            "len": 13,
+            "sha": "fb632265"
+          },
+          "kind": "prompt",
+          "mux": "hc",
+          "project": "i3-region",
+          "session": "20c144a8badc21d5ff258259220260a0",
+          "source": {
+            "agent": "claude",
+            "hcAddress": "t3",
+            "hcSession": "default",
+            "hcSocket": "<home>/c.sock",
+            "parentPid": 4242,
+            "thread": "00000007-0000-4000-8000-000000000001"
+          }
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:05:02.666666666Z",
+      "layer": "hook",
+      "event": "ab800d922a01f3a9f47413396232551549c4d7dc74563f2438f443abdd443e6c",
+      "session": "20c144a8badc21d5ff258259220260a0",
+      "step": "deliver",
+      "outcome": "ok",
+      "reason": "deliver.accepted",
+      "data": {
+        "at": 1795082702666,
+        "attempt": 1,
+        "code": "accepted",
+        "host": "7d07ebeeb987",
+        "pairing": "plain",
+        "push": {
+          "category": "task_started",
+          "details": {
+            "agent": "claude",
+            "body": {
+              "len": 13,
+              "sha": "fb632265"
+            },
+            "category": "task_started",
+            "project": "i3-region",
+            "route": {
+              "agent": "claude",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "multiplexer": "hc",
+              "parent": "t2",
+              "parentTitle": "claude-i3-region",
+              "route": "ab800d922a01f3a9f47413396232551549c4d7dc74563f2438f443abdd443e6c",
+              "session": "sk-i3",
+              "thread": "00000007-0000-4000-8000-000000000001",
+              "title": "sk-i3",
+              "version": 1,
+              "window": "t3"
+            },
+            "session": "20c144a8badc21d5ff258259220260a0",
+            "visibility": "silent"
+          },
+          "eventId": "ab800d922a01f3a9f47413396232551549c4d7dc74563f2438f443abdd443e6c",
+          "liveActivityRoute": {
+            "agent": "claude",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "multiplexer": "hc",
+            "parent": "t2",
+            "parentTitle": "claude-i3-region",
+            "route": "ab800d922a01f3a9f47413396232551549c4d7dc74563f2438f443abdd443e6c",
+            "session": "sk-i3",
+            "thread": "00000007-0000-4000-8000-000000000001",
+            "title": "sk-i3",
+            "version": 1,
+            "window": "t3"
+          },
+          "silent": true,
+          "status": "completed"
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:05:02.666666666Z",
+      "layer": "relay",
+      "event": "ab800d922a01f3a9f47413396232551549c4d7dc74563f2438f443abdd443e6c",
+      "session": "20c144a8badc21d5ff258259220260a0",
+      "step": "accept",
+      "outcome": "ok",
+      "data": {
+        "host": "7d07ebeeb987",
+        "status": 202
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:05:02.666666666Z",
+      "layer": "hook",
+      "event": "ab800d922a01f3a9f47413396232551549c4d7dc74563f2438f443abdd443e6c",
+      "session": "20c144a8badc21d5ff258259220260a0",
+      "step": "deliver",
+      "outcome": "ok",
+      "reason": "deliver.accepted",
+      "data": {
+        "at": 1795082702666,
+        "attempt": 1,
+        "code": "accepted",
+        "host": "01009762e565",
+        "pairing": "plain",
+        "push": {
+          "category": "task_started",
+          "details": {
+            "agent": "claude",
+            "body": {
+              "len": 13,
+              "sha": "fb632265"
+            },
+            "category": "task_started",
+            "project": "i3-region",
+            "route": {
+              "agent": "claude",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "multiplexer": "hc",
+              "parent": "t2",
+              "parentTitle": "claude-i3-region",
+              "route": "ab800d922a01f3a9f47413396232551549c4d7dc74563f2438f443abdd443e6c",
+              "session": "sk-i3",
+              "thread": "00000007-0000-4000-8000-000000000001",
+              "title": "sk-i3",
+              "version": 1,
+              "window": "t3"
+            },
+            "session": "20c144a8badc21d5ff258259220260a0",
+            "visibility": "silent"
+          },
+          "eventId": "ab800d922a01f3a9f47413396232551549c4d7dc74563f2438f443abdd443e6c",
+          "liveActivityRoute": {
+            "agent": "claude",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "multiplexer": "hc",
+            "parent": "t2",
+            "parentTitle": "claude-i3-region",
+            "route": "ab800d922a01f3a9f47413396232551549c4d7dc74563f2438f443abdd443e6c",
+            "session": "sk-i3",
+            "thread": "00000007-0000-4000-8000-000000000001",
+            "title": "sk-i3",
+            "version": 1,
+            "window": "t3"
+          },
+          "silent": true,
+          "status": "completed"
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:05:02.666666666Z",
+      "layer": "relay",
+      "event": "ab800d922a01f3a9f47413396232551549c4d7dc74563f2438f443abdd443e6c",
+      "session": "20c144a8badc21d5ff258259220260a0",
+      "step": "accept",
+      "outcome": "ok",
+      "data": {
+        "host": "01009762e565",
+        "status": 202
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:05:30Z",
+      "layer": "hook",
+      "event": "1fdce4dee5ed64e505efb2d4008c24fb4109195527ba911da4a4e4c2e579e6bd",
+      "session": "20c144a8badc21d5ff258259220260a0",
+      "step": "input",
+      "outcome": "ok",
+      "data": {
+        "event": {
+          "agent": "claude",
+          "kind": "stop",
+          "mux": "hc",
+          "project": "i3-region",
+          "session": "20c144a8badc21d5ff258259220260a0",
+          "source": {
+            "agent": "claude",
+            "hcAddress": "t3",
+            "hcSession": "default",
+            "hcSocket": "<home>/c.sock",
+            "parentPid": 4242,
+            "thread": "00000007-0000-4000-8000-000000000001"
+          },
+          "title": {
+            "len": 4,
+            "sha": "11a6767d"
+          }
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:05:30Z",
+      "layer": "hook",
+      "event": "1fdce4dee5ed64e505efb2d4008c24fb4109195527ba911da4a4e4c2e579e6bd",
+      "session": "20c144a8badc21d5ff258259220260a0",
+      "step": "deliver",
+      "outcome": "ok",
+      "reason": "deliver.accepted",
+      "data": {
+        "at": 1795082730000,
+        "attempt": 1,
+        "code": "accepted",
+        "host": "7d07ebeeb987",
+        "pairing": "plain",
+        "push": {
+          "category": "task_complete",
+          "details": {
+            "agent": "claude",
+            "body": {
+              "len": 13,
+              "sha": "fb632265"
+            },
+            "category": "task_complete",
+            "lines": [
+              {
+                "len": 4,
+                "sha": "11a6767d"
+              }
+            ],
+            "project": "i3-region",
+            "route": {
+              "agent": "claude",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "multiplexer": "hc",
+              "parent": "t2",
+              "parentTitle": "claude-i3-region",
+              "route": "1fdce4dee5ed64e505efb2d4008c24fb4109195527ba911da4a4e4c2e579e6bd",
+              "session": "sk-i3",
+              "thread": "00000007-0000-4000-8000-000000000001",
+              "title": "sk-i3",
+              "version": 1,
+              "window": "t3"
+            },
+            "session": "20c144a8badc21d5ff258259220260a0",
+            "title": {
+              "len": 4,
+              "sha": "11a6767d"
+            },
+            "visibility": "silent"
+          },
+          "eventId": "1fdce4dee5ed64e505efb2d4008c24fb4109195527ba911da4a4e4c2e579e6bd",
+          "liveActivityRoute": {
+            "agent": "claude",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "multiplexer": "hc",
+            "parent": "t2",
+            "parentTitle": "claude-i3-region",
+            "route": "1fdce4dee5ed64e505efb2d4008c24fb4109195527ba911da4a4e4c2e579e6bd",
+            "session": "sk-i3",
+            "thread": "00000007-0000-4000-8000-000000000001",
+            "title": "sk-i3",
+            "version": 1,
+            "window": "t3"
+          },
+          "silent": true,
+          "status": "completed"
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:05:30Z",
+      "layer": "relay",
+      "event": "1fdce4dee5ed64e505efb2d4008c24fb4109195527ba911da4a4e4c2e579e6bd",
+      "session": "20c144a8badc21d5ff258259220260a0",
+      "step": "accept",
+      "outcome": "ok",
+      "data": {
+        "host": "7d07ebeeb987",
+        "status": 202
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:05:30Z",
+      "layer": "hook",
+      "event": "1fdce4dee5ed64e505efb2d4008c24fb4109195527ba911da4a4e4c2e579e6bd",
+      "session": "20c144a8badc21d5ff258259220260a0",
+      "step": "deliver",
+      "outcome": "ok",
+      "reason": "deliver.accepted",
+      "data": {
+        "at": 1795082730000,
+        "attempt": 1,
+        "code": "accepted",
+        "host": "01009762e565",
+        "pairing": "plain",
+        "push": {
+          "category": "task_complete",
+          "details": {
+            "agent": "claude",
+            "body": {
+              "len": 13,
+              "sha": "fb632265"
+            },
+            "category": "task_complete",
+            "lines": [
+              {
+                "len": 4,
+                "sha": "11a6767d"
+              }
+            ],
+            "project": "i3-region",
+            "route": {
+              "agent": "claude",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "multiplexer": "hc",
+              "parent": "t2",
+              "parentTitle": "claude-i3-region",
+              "route": "1fdce4dee5ed64e505efb2d4008c24fb4109195527ba911da4a4e4c2e579e6bd",
+              "session": "sk-i3",
+              "thread": "00000007-0000-4000-8000-000000000001",
+              "title": "sk-i3",
+              "version": 1,
+              "window": "t3"
+            },
+            "session": "20c144a8badc21d5ff258259220260a0",
+            "title": {
+              "len": 4,
+              "sha": "11a6767d"
+            },
+            "visibility": "silent"
+          },
+          "eventId": "1fdce4dee5ed64e505efb2d4008c24fb4109195527ba911da4a4e4c2e579e6bd",
+          "liveActivityRoute": {
+            "agent": "claude",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "multiplexer": "hc",
+            "parent": "t2",
+            "parentTitle": "claude-i3-region",
+            "route": "1fdce4dee5ed64e505efb2d4008c24fb4109195527ba911da4a4e4c2e579e6bd",
+            "session": "sk-i3",
+            "thread": "00000007-0000-4000-8000-000000000001",
+            "title": "sk-i3",
+            "version": 1,
+            "window": "t3"
+          },
+          "silent": true,
+          "status": "completed"
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:05:30Z",
+      "layer": "relay",
+      "event": "1fdce4dee5ed64e505efb2d4008c24fb4109195527ba911da4a4e4c2e579e6bd",
+      "session": "20c144a8badc21d5ff258259220260a0",
+      "step": "accept",
+      "outcome": "ok",
+      "data": {
+        "host": "01009762e565",
+        "status": 202
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:05:42Z",
+      "layer": "hook",
+      "event": "665ec4e25d21e39a4206b2bfc0f126719c32cdbab09a6bae91a4410118e25130",
+      "session": "20c144a8badc21d5ff258259220260a0",
+      "step": "input",
+      "outcome": "ok",
+      "data": {
+        "event": {
+          "agent": "claude",
+          "kind": "session_end",
+          "mux": "hc",
+          "project": "i3-region",
+          "session": "20c144a8badc21d5ff258259220260a0",
+          "source": {
+            "agent": "claude",
+            "hcAddress": "t3",
+            "hcSession": "default",
+            "hcSocket": "<home>/c.sock",
+            "parentPid": 4242,
+            "thread": "00000007-0000-4000-8000-000000000001"
+          }
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:05:42Z",
+      "layer": "hook",
+      "event": "665ec4e25d21e39a4206b2bfc0f126719c32cdbab09a6bae91a4410118e25130",
+      "session": "20c144a8badc21d5ff258259220260a0",
+      "step": "deliver",
+      "outcome": "ok",
+      "reason": "deliver.accepted",
+      "data": {
+        "at": 1795082742000,
+        "attempt": 1,
+        "code": "accepted",
+        "host": "7d07ebeeb987",
+        "pairing": "plain",
+        "push": {
+          "category": "session_ended",
+          "details": {
+            "agent": "claude",
+            "category": "session_ended",
+            "project": "i3-region",
+            "route": {
+              "agent": "claude",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "multiplexer": "hc",
+              "parent": "t2",
+              "parentTitle": "claude-i3-region",
+              "route": "665ec4e25d21e39a4206b2bfc0f126719c32cdbab09a6bae91a4410118e25130",
+              "session": "sk-i3",
+              "thread": "00000007-0000-4000-8000-000000000001",
+              "title": "sk-i3",
+              "version": 1,
+              "window": "t3"
+            },
+            "session": "20c144a8badc21d5ff258259220260a0",
+            "visibility": "silent"
+          },
+          "eventId": "665ec4e25d21e39a4206b2bfc0f126719c32cdbab09a6bae91a4410118e25130",
+          "liveActivityRoute": {
+            "agent": "claude",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "multiplexer": "hc",
+            "parent": "t2",
+            "parentTitle": "claude-i3-region",
+            "route": "665ec4e25d21e39a4206b2bfc0f126719c32cdbab09a6bae91a4410118e25130",
+            "session": "sk-i3",
+            "thread": "00000007-0000-4000-8000-000000000001",
+            "title": "sk-i3",
+            "version": 1,
+            "window": "t3"
+          },
+          "silent": true,
+          "status": "completed"
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:05:42Z",
+      "layer": "relay",
+      "event": "665ec4e25d21e39a4206b2bfc0f126719c32cdbab09a6bae91a4410118e25130",
+      "session": "20c144a8badc21d5ff258259220260a0",
+      "step": "accept",
+      "outcome": "ok",
+      "data": {
+        "host": "7d07ebeeb987",
+        "status": 202
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:05:42Z",
+      "layer": "hook",
+      "event": "665ec4e25d21e39a4206b2bfc0f126719c32cdbab09a6bae91a4410118e25130",
+      "session": "20c144a8badc21d5ff258259220260a0",
+      "step": "deliver",
+      "outcome": "ok",
+      "reason": "deliver.accepted",
+      "data": {
+        "at": 1795082742000,
+        "attempt": 1,
+        "code": "accepted",
+        "host": "01009762e565",
+        "pairing": "plain",
+        "push": {
+          "category": "session_ended",
+          "details": {
+            "agent": "claude",
+            "category": "session_ended",
+            "project": "i3-region",
+            "route": {
+              "agent": "claude",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "multiplexer": "hc",
+              "parent": "t2",
+              "parentTitle": "claude-i3-region",
+              "route": "665ec4e25d21e39a4206b2bfc0f126719c32cdbab09a6bae91a4410118e25130",
+              "session": "sk-i3",
+              "thread": "00000007-0000-4000-8000-000000000001",
+              "title": "sk-i3",
+              "version": 1,
+              "window": "t3"
+            },
+            "session": "20c144a8badc21d5ff258259220260a0",
+            "visibility": "silent"
+          },
+          "eventId": "665ec4e25d21e39a4206b2bfc0f126719c32cdbab09a6bae91a4410118e25130",
+          "liveActivityRoute": {
+            "agent": "claude",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "multiplexer": "hc",
+            "parent": "t2",
+            "parentTitle": "claude-i3-region",
+            "route": "665ec4e25d21e39a4206b2bfc0f126719c32cdbab09a6bae91a4410118e25130",
+            "session": "sk-i3",
+            "thread": "00000007-0000-4000-8000-000000000001",
+            "title": "sk-i3",
+            "version": 1,
+            "window": "t3"
+          },
+          "silent": true,
+          "status": "completed"
+        }
+      }
+    },
+    {
+      "v": 1,
+      "at": "2026-11-19T10:05:42Z",
+      "layer": "relay",
+      "event": "665ec4e25d21e39a4206b2bfc0f126719c32cdbab09a6bae91a4410118e25130",
+      "session": "20c144a8badc21d5ff258259220260a0",
+      "step": "accept",
+      "outcome": "ok",
+      "data": {
+        "host": "01009762e565",
+        "status": 202
+      }
+    }
+  ],
+  "app": [],
+  "seed": 7,
+  "scenario": {
+    "gen": "gen-resolved-v1",
+    "seed": 7,
+    "agents": [
+      {
+        "thread": "00000007-0000-4000-8000-000000000000",
+        "session": "c837435069deefce733d3b7e9c976c80",
+        "project": "i3-region",
+        "address": "t2",
+        "name": "claude-i3-region"
+      },
+      {
+        "thread": "00000007-0000-4000-8000-000000000001",
+        "session": "20c144a8badc21d5ff258259220260a0",
+        "project": "i3-region",
+        "address": "t3",
+        "name": "sk-i3",
+        "parent": "t2"
+      }
+    ],
+    "pairings": [
+      {
+        "profile": "ssh-pair-now",
+        "host": "01009762e565",
+        "hostId": "mac-7-now",
+        "pairing": "plain",
+        "stale": false,
+        "fate": "current"
+      },
+      {
+        "profile": "default",
+        "host": "7d07ebeeb987",
+        "hostId": "mac-7-old-0",
+        "pairing": "plain",
+        "stale": true,
+        "fate": "forgotten"
+      }
+    ],
+    "follow": "7d07ebeeb987",
+    "inputs": [
+      {
+        "at": "2026-11-19T10:04:49Z",
+        "agent": 1,
+        "kind": "approval"
+      },
+      {
+        "at": "2026-11-19T10:05:02.666666666Z",
+        "agent": 1,
+        "kind": "prompt"
+      },
+      {
+        "at": "2026-11-19T10:05:30Z",
+        "agent": 1,
+        "kind": "stop"
+      },
+      {
+        "at": "2026-11-19T10:05:42Z",
+        "agent": 1,
+        "kind": "session_end"
+      }
+    ],
+    "taps": [
+      {
+        "at": "2026-11-19T10:05:30.5Z",
+        "source": "row",
+        "host": "01009762e565",
+        "input": 2
+      },
+      {
+        "at": "2026-11-19T10:05:48Z",
+        "source": "notification",
+        "host": "7d07ebeeb987",
+        "input": 0
+      }
+    ],
+    "resolved": [
+      {
+        "ask": 0,
+        "answer": 1,
+        "arrives": "before",
+        "read": "before_tap",
+        "readAt": "2026-11-19T10:05:03.666Z"
+      }
+    ]
+  },
+  "taps": [
+    {
+      "at": "2026-11-19T10:05:30.5Z",
+      "source": "row",
+      "host": "01009762e565",
+      "input": 2,
+      "event": "1fdce4dee5ed64e505efb2d4008c24fb4109195527ba911da4a4e4c2e579e6bd"
+    },
+    {
+      "at": "2026-11-19T10:05:48Z",
+      "source": "notification",
+      "host": "7d07ebeeb987",
+      "input": 0,
+      "event": "082cf81adb2ddd3322fa97c972e9038ee9135b53f7f3bcba8e62c969215d829f"
+    }
+  ],
+  "steps": [
+    {
+      "input": 0,
+      "at": "2026-11-19T10:04:49Z",
+      "sessions": {
+        "20c144a8badc21d5ff258259220260a0": "attention"
+      },
+      "inventory": {
+        "schema": 1,
+        "generatedAt": 1795082689,
+        "host": "",
+        "conversations": [
+          {
+            "id": "c_1df558b3f35c43a3",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "claude-i3-region",
+            "directory": "/work/i3-region",
+            "agent": null,
+            "kind": "shell",
+            "state": "idle",
+            "stateSource": "none",
+            "since": 1763540000,
+            "message": "",
+            "route": {
+              "version": 1,
+              "agent": "",
+              "thread": "",
+              "title": "claude-i3-region",
+              "multiplexer": "hc",
+              "session": "claude-i3-region",
+              "window": "t2",
+              "route": "",
+              "binary": ""
+            }
+          },
+          {
+            "id": "c_5f95c3cde5f5defe",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "sk-i3",
+            "directory": "/work/i3-region",
+            "agent": "claude",
+            "kind": "agent",
+            "state": "approval",
+            "stateSource": "hook",
+            "since": 1795082689,
+            "message": "Allow Bash?",
+            "parent": "c_1df558b3f35c43a3",
+            "route": {
+              "version": 1,
+              "agent": "claude",
+              "thread": "00000007-0000-4000-8000-000000000001",
+              "title": "sk-i3",
+              "multiplexer": "hc",
+              "session": "sk-i3",
+              "window": "t3",
+              "route": "",
+              "binary": "",
+              "parent": "t2",
+              "parentTitle": "claude-i3-region"
+            }
+          }
+        ],
+        "errors": []
+      },
+      "kinds": [
+        {
+          "multiplexer": "hc",
+          "window": "t2",
+          "kind": "shell"
+        },
+        {
+          "multiplexer": "hc",
+          "window": "t3",
+          "kind": "agent"
+        }
+      ],
+      "rows": [
+        "20c144a8badc21d5ff258259220260a0"
+      ],
+      "live": {
+        "shows": 0,
+        "event": "082cf81adb2ddd3322fa97c972e9038ee9135b53f7f3bcba8e62c969215d829f",
+        "session": "20c144a8badc21d5ff258259220260a0",
+        "category": "approval_required",
+        "state": "attention"
+      }
+    },
+    {
+      "input": 1,
+      "at": "2026-11-19T10:05:02.666666666Z",
+      "sessions": {
+        "20c144a8badc21d5ff258259220260a0": "running"
+      },
+      "inventory": {
+        "schema": 1,
+        "generatedAt": 1795082702,
+        "host": "",
+        "conversations": [
+          {
+            "id": "c_1df558b3f35c43a3",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "claude-i3-region",
+            "directory": "/work/i3-region",
+            "agent": null,
+            "kind": "shell",
+            "state": "idle",
+            "stateSource": "none",
+            "since": 1763540000,
+            "message": "",
+            "route": {
+              "version": 1,
+              "agent": "",
+              "thread": "",
+              "title": "claude-i3-region",
+              "multiplexer": "hc",
+              "session": "claude-i3-region",
+              "window": "t2",
+              "route": "",
+              "binary": ""
+            }
+          },
+          {
+            "id": "c_5f95c3cde5f5defe",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "sk-i3",
+            "directory": "/work/i3-region",
+            "agent": "claude",
+            "kind": "agent",
+            "state": "working",
+            "stateSource": "hook",
+            "since": 1795082702,
+            "message": "",
+            "parent": "c_1df558b3f35c43a3",
+            "route": {
+              "version": 1,
+              "agent": "claude",
+              "thread": "00000007-0000-4000-8000-000000000001",
+              "title": "sk-i3",
+              "multiplexer": "hc",
+              "session": "sk-i3",
+              "window": "t3",
+              "route": "",
+              "binary": "",
+              "parent": "t2",
+              "parentTitle": "claude-i3-region"
+            }
+          }
+        ],
+        "errors": []
+      },
+      "kinds": [
+        {
+          "multiplexer": "hc",
+          "window": "t2",
+          "kind": "shell"
+        },
+        {
+          "multiplexer": "hc",
+          "window": "t3",
+          "kind": "agent"
+        }
+      ],
+      "rows": [
+        "20c144a8badc21d5ff258259220260a0"
+      ],
+      "live": {
+        "shows": 1,
+        "event": "ab800d922a01f3a9f47413396232551549c4d7dc74563f2438f443abdd443e6c",
+        "session": "20c144a8badc21d5ff258259220260a0",
+        "category": "task_started",
+        "state": "running"
+      }
+    },
+    {
+      "at": "2026-11-19T10:05:03.666Z",
+      "read": "scheduled",
+      "inventory": {
+        "schema": 1,
+        "generatedAt": 1795082703,
+        "host": "",
+        "conversations": [
+          {
+            "id": "c_1df558b3f35c43a3",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "claude-i3-region",
+            "directory": "/work/i3-region",
+            "agent": null,
+            "kind": "shell",
+            "state": "idle",
+            "stateSource": "none",
+            "since": 1763540000,
+            "message": "",
+            "route": {
+              "version": 1,
+              "agent": "",
+              "thread": "",
+              "title": "claude-i3-region",
+              "multiplexer": "hc",
+              "session": "claude-i3-region",
+              "window": "t2",
+              "route": "",
+              "binary": ""
+            }
+          },
+          {
+            "id": "c_5f95c3cde5f5defe",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "sk-i3",
+            "directory": "/work/i3-region",
+            "agent": "claude",
+            "kind": "agent",
+            "state": "working",
+            "stateSource": "hook",
+            "since": 1795082702,
+            "message": "",
+            "parent": "c_1df558b3f35c43a3",
+            "route": {
+              "version": 1,
+              "agent": "claude",
+              "thread": "00000007-0000-4000-8000-000000000001",
+              "title": "sk-i3",
+              "multiplexer": "hc",
+              "session": "sk-i3",
+              "window": "t3",
+              "route": "",
+              "binary": "",
+              "parent": "t2",
+              "parentTitle": "claude-i3-region"
+            }
+          }
+        ],
+        "errors": []
+      },
+      "kinds": [
+        {
+          "multiplexer": "hc",
+          "window": "t2",
+          "kind": "shell"
+        },
+        {
+          "multiplexer": "hc",
+          "window": "t3",
+          "kind": "agent"
+        }
+      ],
+      "rows": [
+        "20c144a8badc21d5ff258259220260a0"
+      ],
+      "live": {
+        "shows": 1,
+        "event": "ab800d922a01f3a9f47413396232551549c4d7dc74563f2438f443abdd443e6c",
+        "session": "20c144a8badc21d5ff258259220260a0",
+        "category": "task_started",
+        "state": "running"
+      }
+    },
+    {
+      "input": 2,
+      "at": "2026-11-19T10:05:30Z",
+      "sessions": {
+        "20c144a8badc21d5ff258259220260a0": "done"
+      },
+      "inventory": {
+        "schema": 1,
+        "generatedAt": 1795082730,
+        "host": "",
+        "conversations": [
+          {
+            "id": "c_1df558b3f35c43a3",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "claude-i3-region",
+            "directory": "/work/i3-region",
+            "agent": null,
+            "kind": "shell",
+            "state": "idle",
+            "stateSource": "none",
+            "since": 1763540000,
+            "message": "",
+            "route": {
+              "version": 1,
+              "agent": "",
+              "thread": "",
+              "title": "claude-i3-region",
+              "multiplexer": "hc",
+              "session": "claude-i3-region",
+              "window": "t2",
+              "route": "",
+              "binary": ""
+            }
+          },
+          {
+            "id": "c_5f95c3cde5f5defe",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "sk-i3",
+            "directory": "/work/i3-region",
+            "agent": "claude",
+            "kind": "agent",
+            "state": "done",
+            "stateSource": "hook",
+            "since": 1795082730,
+            "message": "",
+            "parent": "c_1df558b3f35c43a3",
+            "route": {
+              "version": 1,
+              "agent": "claude",
+              "thread": "00000007-0000-4000-8000-000000000001",
+              "title": "sk-i3",
+              "multiplexer": "hc",
+              "session": "sk-i3",
+              "window": "t3",
+              "route": "",
+              "binary": "",
+              "parent": "t2",
+              "parentTitle": "claude-i3-region"
+            }
+          }
+        ],
+        "errors": []
+      },
+      "kinds": [
+        {
+          "multiplexer": "hc",
+          "window": "t2",
+          "kind": "shell"
+        },
+        {
+          "multiplexer": "hc",
+          "window": "t3",
+          "kind": "agent"
+        }
+      ],
+      "rows": [
+        "20c144a8badc21d5ff258259220260a0"
+      ],
+      "live": {
+        "shows": 2,
+        "event": "1fdce4dee5ed64e505efb2d4008c24fb4109195527ba911da4a4e4c2e579e6bd",
+        "session": "20c144a8badc21d5ff258259220260a0",
+        "category": "task_complete",
+        "state": "done"
+      }
+    },
+    {
+      "tap": 0,
+      "at": "2026-11-19T10:05:30.5Z",
+      "read": "row",
+      "inventory": {
+        "schema": 1,
+        "generatedAt": 1795082730,
+        "host": "",
+        "conversations": [
+          {
+            "id": "c_1df558b3f35c43a3",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "claude-i3-region",
+            "directory": "/work/i3-region",
+            "agent": null,
+            "kind": "shell",
+            "state": "idle",
+            "stateSource": "none",
+            "since": 1763540000,
+            "message": "",
+            "route": {
+              "version": 1,
+              "agent": "",
+              "thread": "",
+              "title": "claude-i3-region",
+              "multiplexer": "hc",
+              "session": "claude-i3-region",
+              "window": "t2",
+              "route": "",
+              "binary": ""
+            }
+          },
+          {
+            "id": "c_5f95c3cde5f5defe",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "sk-i3",
+            "directory": "/work/i3-region",
+            "agent": "claude",
+            "kind": "agent",
+            "state": "done",
+            "stateSource": "hook",
+            "since": 1795082730,
+            "message": "",
+            "parent": "c_1df558b3f35c43a3",
+            "route": {
+              "version": 1,
+              "agent": "claude",
+              "thread": "00000007-0000-4000-8000-000000000001",
+              "title": "sk-i3",
+              "multiplexer": "hc",
+              "session": "sk-i3",
+              "window": "t3",
+              "route": "",
+              "binary": "",
+              "parent": "t2",
+              "parentTitle": "claude-i3-region"
+            }
+          }
+        ],
+        "errors": []
+      },
+      "kinds": [
+        {
+          "multiplexer": "hc",
+          "window": "t2",
+          "kind": "shell"
+        },
+        {
+          "multiplexer": "hc",
+          "window": "t3",
+          "kind": "agent"
+        }
+      ],
+      "rows": [
+        "20c144a8badc21d5ff258259220260a0"
+      ],
+      "live": {
+        "shows": 2,
+        "event": "1fdce4dee5ed64e505efb2d4008c24fb4109195527ba911da4a4e4c2e579e6bd",
+        "session": "20c144a8badc21d5ff258259220260a0",
+        "category": "task_complete",
+        "state": "done"
+      }
+    },
+    {
+      "input": 3,
+      "at": "2026-11-19T10:05:42Z",
+      "sessions": {},
+      "inventory": {
+        "schema": 1,
+        "generatedAt": 1795082742,
+        "host": "",
+        "conversations": [
+          {
+            "id": "c_1df558b3f35c43a3",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "claude-i3-region",
+            "directory": "/work/i3-region",
+            "agent": null,
+            "kind": "shell",
+            "state": "idle",
+            "stateSource": "none",
+            "since": 1763540000,
+            "message": "",
+            "route": {
+              "version": 1,
+              "agent": "",
+              "thread": "",
+              "title": "claude-i3-region",
+              "multiplexer": "hc",
+              "session": "claude-i3-region",
+              "window": "t2",
+              "route": "",
+              "binary": ""
+            }
+          },
+          {
+            "id": "c_5f95c3cde5f5defe",
+            "mux": "hc",
+            "group": {
+              "kind": "other",
+              "name": ""
+            },
+            "title": "sk-i3",
+            "directory": "/work/i3-region",
+            "agent": null,
+            "kind": "shell",
+            "state": "idle",
+            "stateSource": "none",
+            "since": 1763540000,
+            "message": "",
+            "parent": "c_1df558b3f35c43a3",
+            "route": {
+              "version": 1,
+              "agent": "",
+              "thread": "",
+              "title": "sk-i3",
+              "multiplexer": "hc",
+              "session": "sk-i3",
+              "window": "t3",
+              "route": "",
+              "binary": "",
+              "parent": "t2",
+              "parentTitle": "claude-i3-region"
+            }
+          }
+        ],
+        "errors": []
+      },
+      "kinds": [
+        {
+          "multiplexer": "hc",
+          "window": "t2",
+          "kind": "shell"
+        },
+        {
+          "multiplexer": "hc",
+          "window": "t3",
+          "kind": "shell"
+        }
+      ],
+      "live": {
+        "shows": 3,
+        "event": "665ec4e25d21e39a4206b2bfc0f126719c32cdbab09a6bae91a4410118e25130",
+        "session": "20c144a8badc21d5ff258259220260a0",
+        "category": "session_ended"
+      }
+    }
+  ],
+  "expect": {
+    "fixed": "ShinphonyHook trace-findings (F1b, F2)",
+    "pushes": [
+      {
+        "input": 0,
+        "host": "01009762e565",
+        "session": "20c144a8badc21d5ff258259220260a0",
+        "category": "approval_required",
+        "route": {
+          "multiplexer": "hc",
+          "window": "t3"
+        }
+      },
+      {
+        "input": 0,
+        "host": "7d07ebeeb987",
+        "session": "20c144a8badc21d5ff258259220260a0",
+        "category": "approval_required",
+        "route": {
+          "multiplexer": "hc",
+          "window": "t3"
+        }
+      },
+      {
+        "input": 1,
+        "host": "01009762e565",
+        "session": "20c144a8badc21d5ff258259220260a0",
+        "category": "task_started",
+        "route": {
+          "multiplexer": "hc",
+          "window": "t3"
+        }
+      },
+      {
+        "input": 1,
+        "host": "7d07ebeeb987",
+        "session": "20c144a8badc21d5ff258259220260a0",
+        "category": "task_started",
+        "route": {
+          "multiplexer": "hc",
+          "window": "t3"
+        }
+      },
+      {
+        "input": 2,
+        "host": "01009762e565",
+        "session": "20c144a8badc21d5ff258259220260a0",
+        "category": "task_complete",
+        "route": {
+          "multiplexer": "hc",
+          "window": "t3"
+        }
+      },
+      {
+        "input": 2,
+        "host": "7d07ebeeb987",
+        "session": "20c144a8badc21d5ff258259220260a0",
+        "category": "task_complete",
+        "route": {
+          "multiplexer": "hc",
+          "window": "t3"
+        }
+      },
+      {
+        "input": 3,
+        "host": "01009762e565",
+        "session": "20c144a8badc21d5ff258259220260a0",
+        "category": "session_ended",
+        "route": {
+          "multiplexer": "hc",
+          "window": "t3"
+        }
+      },
+      {
+        "input": 3,
+        "host": "7d07ebeeb987",
+        "session": "20c144a8badc21d5ff258259220260a0",
+        "category": "session_ended",
+        "route": {
+          "multiplexer": "hc",
+          "window": "t3"
+        }
+      }
+    ],
+    "rules": [
+      "d11",
+      "one_pane_per_session"
+    ],
+    "taps": [
+      {
+        "tap": 0,
+        "push": 4,
+        "pane": {
+          "multiplexer": "hc",
+          "window": "t3"
+        }
+      },
+      {
+        "tap": 1,
+        "push": 1,
+        "ignored": true,
+        "revoke": true
+      }
+    ],
+    "liveActivity": [
+      {
+        "input": 0,
+        "shows": 0,
+        "session": "20c144a8badc21d5ff258259220260a0"
+      },
+      {
+        "input": 1,
+        "shows": 1,
+        "session": "20c144a8badc21d5ff258259220260a0"
+      },
+      {
+        "input": 2,
+        "shows": 2,
+        "session": "20c144a8badc21d5ff258259220260a0"
+      },
+      {
+        "input": 3,
+        "shows": 3,
+        "session": "20c144a8badc21d5ff258259220260a0"
+      }
+    ],
+    "kinds": [
+      {
+        "multiplexer": "hc",
+        "window": "t2",
+        "kind": "agent"
+      },
+      {
+        "multiplexer": "hc",
+        "window": "t3",
+        "kind": "agent"
+      }
+    ],
+    "resolved": [
+      {
+        "tap": 1,
+        "ask": 0,
+        "answer": 1,
+        "arrives": "before",
+        "session": "20c144a8badc21d5ff258259220260a0",
+        "pane": null,
+        "row": "done",
+        "rowAfterRead": "done",
+        "ignored": true
+      }
+    ]
+  }
+}

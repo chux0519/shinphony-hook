@@ -78,7 +78,7 @@ func (t *hcTarget) valid() bool {
 // clean and bound these facts in attachRouteFacts instead.
 func hookSourceFromEnv(agent, thread string, pid int, getenv func(string) string) *hookSource {
 	return &hookSource{Agent: agent, Thread: thread, ParentPID: pid, Tmux: getenv("TMUX"), Pane: getenv("TMUX_PANE"), CodexHome: getenv("CODEX_HOME"),
-		HcAddress: getenv("HC_TERMINAL_ID"), HcSocket: getenv("HC_TERMINAL_SOCKET"), HcSession: getenv("HC_SESSION")}
+		HcAddress: getenv("HC_TERMINAL_ID"), HcSocket: getenv("HC_TERMINAL_SOCKET"), HcSession: getenv("HC_SESSION"), RexBlock: getenv("REX_BLOCK")}
 }
 func hcExecutable() string {
 	if p, e := exec.LookPath("hc"); e == nil {
@@ -200,6 +200,12 @@ func snapshotRouteKey(c *localSnapshot) string {
 		t := c.Hc
 		parts = []string{"hc", t.Socket, t.Session, t.CoreID, t.Address, strconv.FormatInt(t.CreatedMS, 10)}
 	}
+	if c.Multiplexer == "rex" {
+		parts = []string{"rex", c.SessionID, c.PaneID}
+		if c.Rex != nil {
+			parts = []string{"rex", c.Rex.Instance, c.Rex.Block}
+		}
+	}
 	hash := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return hex.EncodeToString(hash[:])
 }
@@ -214,43 +220,61 @@ func captureHcContext(ctx context.Context, s *hookSource, event, binary string) 
 // event is always created by an agent that is verifiably running under the
 // terminal, and that check stays here so no caller can skip it by accident.
 func captureHcSnapshot(ctx context.Context, s *hookSource, event, binary string, requireAgent bool) *localSnapshot {
-	if !hcAddressRE.MatchString(s.HcAddress) || !validHcSocket(s.HcSocket) {
-		return nil
+	c, _ := captureHcSnapshotWhy(ctx, s, event, binary, requireAgent)
+	return c
+}
+
+// captureHcSnapshotWhy is captureHcSnapshot with the reason of every early
+// return (trace-v1.md, step route).
+func captureHcSnapshotWhy(ctx context.Context, s *hookSource, event, binary string, requireAgent bool) (*localSnapshot, string) {
+	if !hcAddressRE.MatchString(s.HcAddress) {
+		return nil, "route.hc_invalid_address"
+	}
+	if !validHcSocket(s.HcSocket) {
+		return nil, "route.hc_invalid_socket"
 	}
 	rpc, e := openHcRPC(ctx, s.HcSocket)
 	if e != nil {
-		return nil
+		return nil, "route.hc_unavailable"
 	}
 	defer rpc.close()
 	core, e := rpc.hello()
 	if e != nil {
-		return nil
+		return nil, "route.hc_hello_failed"
 	}
 	t, e := rpc.terminal(s.HcAddress)
 	if e != nil {
-		return nil
+		return nil, "route.not_in_mux"
 	}
 	if requireAgent && !processUnderPane(ctx, s.ParentPID, strconv.Itoa(t.PID)) {
-		return nil
+		return nil, "route.agent_not_under_pane"
 	}
-	started := ""
+	started, startSource := "", ""
 	if requireAgent {
-		if started = processStart(ctx, s.ParentPID); started == "" {
-			return nil
+		if started, startSource = agentStartTime(ctx, s.ParentPID, s.Thread); started == "" {
+			return nil, "route.agent_start_unknown"
 		}
 	}
 	target := &hcTarget{CoreID: core, Address: t.Address, CreatedMS: t.CreatedMS, PID: t.PID, Socket: s.HcSocket, Session: s.HcSession,
 		Space: hcSpace(t)}
 	if !target.valid() {
-		return nil
+		return nil, "route.hc_target_invalid"
 	}
 	// One more read inside the same capture budget. A slow, missing or cyclic
 	// parent only omits the conversation; it never fails or delays this event
 	// beyond the deadline already set on the connection.
 	target.Parent, target.ParentTitle = hcParent(rpc, t)
-	title := codexTitle(s.CodexHome, s.Thread)
+	// Codex's own thread title first, then the name the user gave the
+	// terminal, then the agent and its id.
+	title := ""
+	if s.Agent == "codex" {
+		title = codexTitle(s.CodexHome, s.Thread)
+	}
 	if title == "" {
-		title = "Codex · " + s.Thread[:min(8, len(s.Thread))]
+		title = cleanLabel(t.Name, hcTitleLimit)
+	}
+	if title == "" {
+		title = agentRouteTitle(s.Agent, s.Thread)
 	}
 	label := cleanLabel(t.Name, 80)
 	if label == "" {
@@ -259,7 +283,7 @@ func captureHcSnapshot(ctx context.Context, s *hookSource, event, binary string,
 	// Never use terminal.read here: it may scroll a foreground alternate-screen
 	// application. Native hook excerpts already supply bounded reply text.
 	return &localSnapshot{taskContext: taskContext{Version: 1, Agent: s.Agent, Thread: s.Thread, Title: title, Multiplexer: "hc", Session: label, Window: t.Address, Route: event, Binary: binary,
-		Parent: target.Parent, ParentTitle: target.ParentTitle, Space: target.Space}, Hc: target, AgentPID: s.ParentPID, AgentStart: started}
+		Parent: target.Parent, ParentTitle: target.ParentTitle, Space: target.Space}, Hc: target, AgentPID: s.ParentPID, AgentStart: started, AgentStartSource: startSource}, traceOK
 }
 func validateHcContext(ctx context.Context, c *localSnapshot) error {
 	if c == nil || c.Multiplexer != "hc" || !c.Hc.valid() {
@@ -284,7 +308,7 @@ func validateHcContext(ctx context.Context, c *localSnapshot) error {
 	// created_ms and is rejected. The security property is unchanged: the agent
 	// that reported must still be a live process under the terminal's current
 	// program pid, with an unchanged start time.
-	if t.CreatedMS != c.Hc.CreatedMS || processStart(ctx, c.AgentPID) != c.AgentStart || !processUnderPane(ctx, c.AgentPID, strconv.Itoa(t.PID)) {
+	if t.CreatedMS != c.Hc.CreatedMS || !agentStartMatches(ctx, c.AgentPID, c.Thread, c.AgentStart) || !processUnderPane(ctx, c.AgentPID, strconv.Itoa(t.PID)) {
 		return errors.New("target_exited_or_replaced")
 	}
 	return nil
@@ -420,11 +444,19 @@ func hcProgramName(foreground map[string]any) string {
 	}
 	return cleanLabel(hcString(foreground, "name"), 80)
 }
-func hcFolderLabel(foreground map[string]any, cwd string) string {
-	directory := hcString(foreground, "cwd")
-	if directory == "" {
-		directory = cwd
+
+// hcLiveCwd is the terminal's working directory: the foreground process's cwd
+// is live, while the top-level cwd is only the spawn directory and goes stale
+// once the shell cd's.
+func hcLiveCwd(foreground map[string]any, cwd string) string {
+	if live := hcString(foreground, "cwd"); live != "" {
+		return live
 	}
+	return cwd
+}
+
+func hcFolderLabel(foreground map[string]any, cwd string) string {
+	directory := hcLiveCwd(foreground, cwd)
 	parts := strings.FieldsFunc(directory, func(r rune) bool { return r == '/' || r == '\\' })
 	if len(parts) == 0 {
 		return cleanLabel(directory, 80)
@@ -452,10 +484,21 @@ func setEnv(env []string, key, value string) []string {
 	return append(out, fmt.Sprintf("%s=%s", key, value))
 }
 
+// captureBudget bounds one route capture: 1.5 s leaves room for the ps walk
+// under load, inside the hook's 2 s wait. A variable only so the generated
+// corpora (gen_test.go) stay the same on a loaded machine.
+var captureBudget = 1500 * time.Millisecond
+
 func boundedHcContext(parent context.Context, s *hookSource, event, binary string) *localSnapshot {
-	ctx, cancel := context.WithTimeout(parent, 1200*time.Millisecond)
+	c, _ := boundedHcContextWhy(parent, s, event, binary)
+	return c
+}
+
+func boundedHcContextWhy(parent context.Context, s *hookSource, event, binary string) (*localSnapshot, string) {
+	ctx, cancel := context.WithTimeout(parent, captureBudget)
 	defer cancel()
-	return captureHcContext(ctx, s, event, binary)
+	// An hc environment wins over inherited TMUX (captureHcContext).
+	return captureHcSnapshotWhy(ctx, s, event, binary, true)
 }
 
 // Native hooks may be launched through a transient shell. Prefer the actual

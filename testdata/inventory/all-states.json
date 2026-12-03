@@ -92,7 +92,7 @@
         "name": ""
       },
       "title": "herdr-error",
-      "directory": "/Users/me/repos/laclune",
+      "directory": "/Users/me/repos/demo-project",
       "agent": "agy",
       "kind": "agent",
       "state": "failed",
@@ -143,10 +143,10 @@
       "mux": "hc",
       "group": {
         "kind": "hcSpace",
-        "name": "Laclune"
+        "name": "Demo-project"
       },
       "title": "agy-scan",
-      "directory": "/Users/me/repos/laclune",
+      "directory": "/Users/me/repos/demo-project",
       "agent": "agy",
       "kind": "agent",
       "state": "working",
@@ -163,7 +163,7 @@
         "window": "t3",
         "route": "",
         "binary": "",
-        "space": "Laclune"
+        "space": "Demo-project"
       }
     },
     {
@@ -212,7 +212,7 @@
       "route": {
         "version": 1,
         "agent": "claude",
-        "thread": "",
+        "thread": "a1431400-0000-4000-8000-000000000001",
         "title": "claude-main",
         "multiplexer": "hc",
         "session": "claude-main",
@@ -299,7 +299,7 @@
       "route": {
         "version": 1,
         "agent": "claude",
-        "thread": "",
+        "thread": "c1",
         "title": "claude-pane",
         "multiplexer": "tmux",
         "session": "work",
@@ -316,7 +316,7 @@
         "name": "work"
       },
       "title": "codex-pane",
-      "directory": "/Users/me/repos/laclune",
+      "directory": "/Users/me/repos/demo-project",
       "agent": "codex",
       "kind": "agent",
       "state": "working",

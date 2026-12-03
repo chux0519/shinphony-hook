@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"time"
 )
@@ -16,6 +17,7 @@ const networkDeadline = 3 * time.Second
 
 var errUnsafe = errors.New("unsafe_path_or_permissions")
 var errConfig = errors.New("invalid_configuration")
+var errNotSent = errors.New("network_unavailable")
 
 type relay struct {
 	origin string
@@ -56,6 +58,10 @@ func (r relay) post(ctx context.Context, lane, path, token string, body, out any
 	}
 	response, err := r.client.Do(req)
 	if err != nil {
+		var op *net.OpError
+		if errors.As(err, &op) && op.Op == "dial" {
+			return errNotSent
+		}
 		return errors.New("network_unavailable")
 	}
 	defer response.Body.Close()

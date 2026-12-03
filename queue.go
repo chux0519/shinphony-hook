@@ -41,10 +41,18 @@ type item struct {
 	Attempts int
 	Created  int64
 	Payload  string
+	// AtMS is the event's own time (ms) the relay orders the Live Activity
+	// by; 0 for a row an older binary queued.
+	AtMS int64
 }
 type queue struct {
 	db        *sql.DB
 	profileMu sync.Mutex
+	// trace is the event trace ring (trace.go); nil records nothing.
+	trace *traceStore
+	// retire moves a dead pairing's credential away (pairing_health.go); nil
+	// never retires.
+	retire func(profile string) error
 }
 
 type diagnostic struct {
@@ -120,11 +128,23 @@ func openQueue(path string) (*queue, error) {
 			return fail(err)
 		}
 	}
+	var hasAt int
+	if err = db.QueryRow("SELECT count(*) FROM pragma_table_info('outbox') WHERE name='at_ms'").Scan(&hasAt); err != nil {
+		return fail(err)
+	}
+	if hasAt == 0 {
+		if _, err = db.Exec("ALTER TABLE outbox ADD COLUMN at_ms INTEGER"); err != nil {
+			return fail(err)
+		}
+	}
 	q := &queue{db: db}
 	if err = q.initContexts(); err != nil {
 		return fail(err)
 	}
 	if err = q.migrateTaskSemantics(); err != nil {
+		return fail(err)
+	}
+	if err = q.initPairingHealth(); err != nil {
 		return fail(err)
 	}
 	return q, nil
@@ -159,6 +179,16 @@ func (q *queue) enqueue(e Event, now int64) (bool, error) { return q.enqueueWith
 
 // enqueueWith stores the event with its v2 relay details (JSON, may be empty).
 func (q *queue) enqueueWith(e Event, payload string, now int64) (bool, error) {
+	return q.enqueueTimed(e, payload, now, 0)
+}
+
+// enqueueAt queues an event that happened at `at`: the relay orders the Live
+// Activity by that time, so a retry that arrives late never passes for new.
+func (q *queue) enqueueAt(e Event, payload string, at time.Time) (bool, error) {
+	return q.enqueueTimed(e, payload, at.Unix(), at.UnixMilli())
+}
+
+func (q *queue) enqueueTimed(e Event, payload string, now, atMS int64) (bool, error) {
 	if !e.valid() || len(payload) > 2048 {
 		return false, errors.New("invalid_event")
 	}
@@ -189,7 +219,7 @@ func (q *queue) enqueueWith(e Event, payload string, now int64) (bool, error) {
 	if count >= maxRows {
 		return false, errQueueFull
 	}
-	_, err = tx.Exec("INSERT INTO outbox(profile,event_id,status,created,next_at,payload) VALUES(?,?,?,?,?,NULLIF(?,''))", e.Profile, e.ID, e.Status, now, now, payload)
+	_, err = tx.Exec("INSERT INTO outbox(profile,event_id,status,created,next_at,payload,at_ms) VALUES(?,?,?,?,?,NULLIF(?,''),NULLIF(?,0))", e.Profile, e.ID, e.Status, now, now, payload, atMS)
 	if err != nil {
 		return false, err
 	}
@@ -202,7 +232,7 @@ func (q *queue) next(now int64) (item, error) {
 		return i, err
 	}
 	var payload sql.NullString
-	err := q.db.QueryRow("SELECT profile,event_id,status,attempts,created,payload FROM outbox WHERE state='pending' AND next_at<=? ORDER BY next_at,created LIMIT 1", now).Scan(&i.Profile, &i.ID, &i.Status, &i.Attempts, &i.Created, &payload)
+	err := q.db.QueryRow("SELECT profile,event_id,status,attempts,created,payload,COALESCE(at_ms,0) FROM outbox WHERE state='pending' AND next_at<=? ORDER BY next_at,created LIMIT 1", now).Scan(&i.Profile, &i.ID, &i.Status, &i.Attempts, &i.Created, &payload, &i.AtMS)
 	i.Payload = payload.String
 	return i, err
 }
@@ -282,10 +312,7 @@ func (q *queue) counts() (map[string]int, error) {
 	return m, rows.Err()
 }
 func (q *queue) maintain(now int64) error {
-	if _, err := q.db.Exec("DELETE FROM hc_presence WHERE expires<=?", now); err != nil {
-		return err
-	}
-	if _, err := q.db.Exec("DELETE FROM task_presence WHERE expires<=?", now); err != nil {
+	if err := q.expirePresence(now, ""); err != nil {
 		return err
 	}
 	for _, table := range []string{"task_contexts", "task_context_events"} {

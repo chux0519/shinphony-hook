@@ -7,10 +7,13 @@ export const agents = { codex: 'Codex', claude: 'Claude Code', dsh: 'DSH', agy: 
 export const detailFields = ['category', 'agent', 'session', 'title', 'body', 'project', 'visibility'];
 
 const unsafe = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f‪-‮⁦-⁩]/u;
-function text(value, chars, { multiline = false } = {}) {
+// A refusal names the field that failed (`details.<key>`, `e2e.<key>`); the
+// code stays what old Hooks expect.
+const refuse = (code, field) => { throw Object.assign(new Error(code), { field }); };
+function text(value, chars, key, { multiline = false } = {}) {
   if (value === undefined) return undefined;
   if (typeof value !== 'string' || [...value].length > chars || Buffer.byteLength(value) > chars * 4 ||
-      unsafe.test(value) || (!multiline && /[\n\t]/.test(value)) || value.split('\n').length > 6) throw new Error('invalid_details');
+      unsafe.test(value) || (!multiline && /[\n\t]/.test(value)) || value.split('\n').length > 6) refuse('invalid_details', `details.${key}`);
   return value.trim() || undefined;
 }
 
@@ -18,13 +21,13 @@ export function agentDetails(body) {
   if (!detailFields.some(key => body[key] !== undefined)) return undefined;
   const d = {
     category: body.category, agent: body.agent, session: body.session,
-    title: text(body.title, 80), body: text(body.body, 200, { multiline: true }),
-    project: text(body.project, 64), visibility: body.visibility ?? 'banner',
+    title: text(body.title, 80, 'title'), body: text(body.body, 200, 'body', { multiline: true }),
+    project: text(body.project, 64, 'project'), visibility: body.visibility ?? 'banner',
   };
-  if ((d.category !== undefined && !categories.includes(d.category)) ||
-      (d.agent !== undefined && !Object.hasOwn(agents, d.agent)) ||
-      (d.session !== undefined && !/^[a-f0-9]{32}$/.test(d.session)) ||
-      !['banner', 'silent'].includes(d.visibility)) throw new Error('invalid_details');
+  if (d.category !== undefined && !categories.includes(d.category)) refuse('invalid_details', 'details.category');
+  if (d.agent !== undefined && !Object.hasOwn(agents, d.agent)) refuse('invalid_details', 'details.agent');
+  if (d.session !== undefined && !/^[a-f0-9]{32}$/.test(d.session)) refuse('invalid_details', 'details.session');
+  if (!['banner', 'silent'].includes(d.visibility)) refuse('invalid_details', 'details.visibility');
   return Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined));
 }
 
@@ -38,14 +41,14 @@ export const e2eMaxRouteEnvelope = 600;
 const e2eKeys = ['v', 'epk', 'n', 'ct'];
 const base64url = /^[A-Za-z0-9_-]+$/;
 // One envelope shape, one bound: `limit` is the largest JSON form accepted.
-const envelope = (value, limit) => {
+const envelope = (value, limit, field) => {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !e2eKeys.includes(key)) ||
       value.v !== 1 || e2eKeys.slice(1).some(key => typeof value[key] !== 'string' || value[key].length > 4096 || !base64url.test(value[key]))) {
-    throw new Error('invalid_e2e');
+    refuse('invalid_e2e', field);
   }
   const epk = Buffer.from(value.epk, 'base64url'), nonce = Buffer.from(value.n, 'base64url'), sealed = Buffer.from(value.ct, 'base64url');
-  if (epk.length !== 32 || nonce.length !== 12 || sealed.length < 17 || sealed.length > 2064) throw new Error('invalid_e2e');
-  if (Buffer.byteLength(JSON.stringify(value)) > limit) throw new Error('e2e_too_large');
+  if (epk.length !== 32 || nonce.length !== 12 || sealed.length < 17 || sealed.length > 2064) refuse('invalid_e2e', field);
+  if (Buffer.byteLength(JSON.stringify(value)) > limit) refuse('e2e_too_large', field);
   return value;
 };
 // A pairing's Live Activity choice: true means today's plaintext title and
@@ -53,16 +56,17 @@ const envelope = (value, limit) => {
 export const e2ePayload = body => {
   if (body.e2e === undefined && body.hostRef === undefined && body.silent === undefined &&
       body.liveLines === undefined && body.routeE2E === undefined) return undefined;
-  if (body.category === undefined) throw new Error('invalid_details');
-  if (body.e2e === undefined || body.hostRef === undefined) throw new Error('invalid_e2e');
-  if (typeof body.hostRef !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(body.hostRef)) throw new Error('invalid_host_ref');
+  if (body.category === undefined) refuse('invalid_details', 'details.category');
+  if (body.e2e === undefined) refuse('invalid_e2e', 'e2e.e2e');
+  if (body.hostRef === undefined) refuse('invalid_e2e', 'e2e.hostRef');
+  if (typeof body.hostRef !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(body.hostRef)) refuse('invalid_host_ref', 'e2e.hostRef');
   for (const flag of ['silent', 'liveLines']) {
-    if (body[flag] !== undefined && typeof body[flag] !== 'boolean') throw new Error('invalid_e2e');
+    if (body[flag] !== undefined && typeof body[flag] !== 'boolean') refuse('invalid_e2e', `e2e.${flag}`);
   }
-  const e2e = envelope(body.e2e, e2eMaxEnvelope);
+  const e2e = envelope(body.e2e, e2eMaxEnvelope, 'e2e.e2e');
   // Optional: a tap route the Live Activity can open. Absent when the event has
   // no context, or when the Hook could not seal it.
-  const route = body.routeE2E === undefined ? undefined : envelope(body.routeE2E, e2eMaxRouteEnvelope);
+  const route = body.routeE2E === undefined ? undefined : envelope(body.routeE2E, e2eMaxRouteEnvelope, 'e2e.routeE2E');
   return { e2e, hostRef: body.hostRef, silent: body.silent === true, liveLines: body.liveLines === true,
     ...(route ? { route } : {}) };
 };

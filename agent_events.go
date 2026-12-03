@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -43,17 +44,37 @@ type agentEvent struct {
 	Steps      *int `json:"steps,omitempty"`
 	Step       *int `json:"step,omitempty"`
 	Execution  *int `json:"execution,omitempty"`
+	// Call ties a codex ask to the tool call it is about, and an answer to
+	// the call it ended (codexCall): an opaque digest, never the raw ids or
+	// command.
+	Call string `json:"call,omitempty"`
+	// Artifacts: agy's artifactDirectoryPath on a tool_start, where the daemon
+	// finds the conversation db it watches (agy_steps.go).
+	Artifacts string `json:"artifacts,omitempty"`
 }
 
 var agentEventKinds = map[string]bool{"session_start": true, "prompt": true, "stop": true, "approval": true, "question": true, "session_end": true,
 	// Antigravity reports a model call, a finished question tool, continuing
 	// background work and a failed stop separately from a user turn.
-	"invocation": true, "resume": true, "background": true, "failure": true}
+	"invocation": true, "resume": true, "background": true, "failure": true,
+	// Antigravity's other tool steps open and close (the daemon watches the
+	// step's status for a permission prompt), and a denied permission ends the
+	// turn (round 04, G2).
+	"tool_start": true, "tool_end": true, "denied": true}
 
 func (e agentEvent) valid() bool {
 	// Every agent may carry the route facts of its terminal; a source that
 	// describes another agent or another session is still refused.
 	if e.Source != nil && (e.Source.Agent != e.Agent || !identifier.MatchString(e.Source.Thread) || e.Session != sessionKey(e.Agent, e.Source.Thread) || e.Source.ParentPID <= 1) {
+		return false
+	}
+	if e.Call != "" && !callKeyPattern.MatchString(e.Call) {
+		return false
+	}
+	if e.Artifacts != "" && (e.Agent != "agy" || e.Kind != "tool_start" || !filepath.IsAbs(e.Artifacts) || len(e.Artifacts) > 1024 || strings.ContainsAny(e.Artifacts, "\x00\n\r")) {
+		return false
+	}
+	if (e.Kind == "tool_start" || e.Kind == "tool_end" || e.Kind == "denied") && (e.Agent != "agy" || e.Step == nil) {
 		return false
 	}
 	for _, counter := range []*int{e.Invocation, e.Steps, e.Step, e.Execution} {
@@ -62,7 +83,7 @@ func (e agentEvent) valid() bool {
 		}
 	}
 	return (e.Agent == "claude" || e.Agent == "dsh" || e.Agent == "codex" || e.Agent == "agy") && agentEventKinds[e.Kind] &&
-		identifier.MatchString(e.Session) && (e.Mux == "" || e.Mux == "hc" || e.Mux == "tmux" || e.Mux == "zellij" || e.Mux == "herdr" || e.Mux == "screen") &&
+		identifier.MatchString(e.Session) && (e.Mux == "" || e.Mux == "hc" || e.Mux == "rex" || e.Mux == "tmux" || e.Mux == "zellij" || e.Mux == "herdr" || e.Mux == "screen") &&
 		excerpt(e.Title, 80, false) == e.Title && excerpt(e.Body, 200, true) == e.Body && excerpt(e.Project, 64, false) == e.Project
 }
 
@@ -207,6 +228,8 @@ func userPromptText(prompt string) string {
 // outside one there is no pane a notification could open.
 func multiplexer(getenv func(string) string) string {
 	switch {
+	case getenv("REX_BLOCK") != "" && getenv("TERM_PROGRAM") == "rex":
+		return "rex"
 	case getenv("HC_TERMINAL_ID") != "" && getenv("HC_TERMINAL_SOCKET") != "":
 		return "hc"
 	case getenv("TMUX_PANE") != "" && getenv("TMUX") != "":
@@ -254,6 +277,9 @@ func (s *hookSource) cleanRoute() {
 	if !tmuxPaneIDRE.MatchString(s.Pane) {
 		s.Pane = ""
 	}
+	if !rexBlockRE.MatchString(s.RexBlock) {
+		s.RexBlock = ""
+	}
 }
 
 // tmuxSocketFrom reads the socket out of TMUX ("socket,pid,index"). The socket
@@ -271,16 +297,76 @@ func tmuxSocketFrom(tmux string) string {
 	return socket
 }
 
+// projectName names the project an agent works in: the git top-level that holds
+// cwd (a `.git` directory or worktree file), else cwd itself. An agent that runs
+// `cd lib` keeps the project name it started with. Only the file system is
+// read, never git: a hook has a two-second budget. The home directory is never
+// a project (a dotfiles repository would otherwise name every folder).
+func projectName(cwd string) string {
+	if cwd == "" || !filepath.IsAbs(cwd) {
+		return cleanProject(filepath.Base(cwd))
+	}
+	home, _ := os.UserHomeDir()
+	dir := filepath.Clean(cwd)
+	for n := 0; n < 64; n++ {
+		if dir != home {
+			if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
+				return cleanProject(filepath.Base(dir))
+			}
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return cleanProject(filepath.Base(cwd))
+}
+
+func cleanProject(name string) string {
+	name = excerpt(name, 64, false)
+	if name == "." || name == string(filepath.Separator) {
+		return ""
+	}
+	return name
+}
+
 func sessionKey(agent, session string) string {
 	sum := sha256.Sum256([]byte("shinphony-session-v1\x00" + agent + "\x00" + session))
 	return hex.EncodeToString(sum[:16])
 }
 
-func agentEventFromHook(agent string, h notifier.HookInfo, getenv func(string) string) (agentEvent, bool) {
-	e := agentEvent{Agent: agent, Session: sessionKey(agent, h.Session), Mux: multiplexer(getenv), Project: excerpt(filepath.Base(h.Cwd), 64, false)}
-	if e.Project == "." || e.Project == string(filepath.Separator) {
-		e.Project = ""
+var callKeyPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// codexCall is the key that ties a codex wait to its tool call (Astra, review
+// of #17: a wait ends only on an event of the asked call). A question is its
+// request_user_input call, by tool_use_id on both its PreToolUse and its
+// PostToolUse. An approval has no tool_use_id on its PermissionRequest
+// (codex 0.169), so it is the call of the same turn, tool and command; the
+// approved call's PostToolUse carries the same three. "" when the payload
+// lacks them: such an event never ends a wait.
+func codexCall(h notifier.HookInfo) string {
+	var parts []string
+	switch {
+	case notifier.QuestionTool(h.Tool) && h.Event != "PermissionRequest":
+		if h.ToolUse == "" {
+			return ""
+		}
+		parts = []string{"call", h.ToolUse}
+	case h.Event == "PermissionRequest" || h.Event == "PostToolUse":
+		if h.Turn == "" || h.Tool == "" || h.Command == "" {
+			return ""
+		}
+		parts = []string{"command", h.Turn, h.Tool, h.Command}
+	default:
+		return ""
 	}
+	sum := sha256.Sum256([]byte("shinphony-call-v1\x00" + strings.Join(parts, "\x00")))
+	return hex.EncodeToString(sum[:16])
+}
+
+func agentEventFromHook(agent string, h notifier.HookInfo, getenv func(string) string) (agentEvent, bool) {
+	e := agentEvent{Agent: agent, Session: sessionKey(agent, h.Session), Mux: multiplexer(getenv), Project: projectName(h.Cwd)}
 	switch h.Event {
 	case "SessionStart":
 		e.Kind = "session_start"
@@ -320,6 +406,9 @@ func agentEventFromHook(agent string, h notifier.HookInfo, getenv func(string) s
 		if len(h.Questions) > 1 {
 			e.Title = fmt.Sprintf("%d questions", len(h.Questions))
 		}
+		if agent == "codex" {
+			e.Call = codexCall(h)
+		}
 	case "PermissionRequest":
 		// Moshi shows the command behind an approval so it can be judged from
 		// the lock screen.
@@ -328,6 +417,26 @@ func agentEventFromHook(agent string, h notifier.HookInfo, getenv func(string) s
 			tool = "a tool"
 		}
 		e.Kind, e.Title, e.Body = "approval", excerpt("Allow "+tool+"?", 80, false), excerpt(h.Command, 200, true)
+		if agent == "codex" {
+			e.Call = codexCall(h)
+		}
+	case "PostToolUse":
+		// The tool ran after the user answered its question or allowed it in
+		// the terminal (the hook only gets here while the daemon marked the
+		// session as waiting): the wait ends, the same turn goes on.
+		e.Kind = "resume"
+		if agent == "codex" {
+			if h.Tool == "request_user_input_async" {
+				// Returns at once; its answer is the next prompt.
+				return e, false
+			}
+			e.Call = codexCall(h)
+		}
+		if len(h.Questions) > 0 {
+			e.Title = excerpt("Answered: "+h.Questions[0].Text, 80, false)
+		} else if h.Tool != "" {
+			e.Title = excerpt("Allowed "+h.Tool, 80, false)
+		}
 	case "Notification":
 		switch h.Kind {
 		case "permission_prompt":
@@ -351,10 +460,7 @@ func agentEventFromHook(agent string, h notifier.HookInfo, getenv func(string) s
 // finished question tool is not a new prompt, and Stop is a completion only
 // when fullyIdle is true and the termination reason is the normal one.
 func agentEventFromAgy(h notifier.AgyHook, getenv func(string) string) (agentEvent, bool) {
-	e := agentEvent{Agent: "agy", Session: sessionKey("agy", h.Session), Mux: multiplexer(getenv), Project: excerpt(filepath.Base(h.Cwd), 64, false)}
-	if e.Project == "." || e.Project == string(filepath.Separator) {
-		e.Project = ""
-	}
+	e := agentEvent{Agent: "agy", Session: sessionKey("agy", h.Session), Mux: multiplexer(getenv), Project: projectName(h.Cwd)}
 	// Every event carries whatever documented identity it has; the tracker
 	// decides with it, never with prompt text or timing alone.
 	e.Invocation, e.Steps, e.Step, e.Execution = h.Invocation, h.Steps, h.Step, h.Execution
@@ -387,15 +493,25 @@ func agentEventFromAgy(h notifier.AgyHook, getenv func(string) string) (agentEve
 			}
 			e.Body = excerpt(h.Reason, 200, true)
 		default:
-			// An ordinary tool call proves nothing about waiting for the user.
-			return e, false
+			// An ordinary tool call proves nothing about waiting for the user,
+			// but agy may ask for its permission without any hook event: the
+			// daemon watches the step (agy_steps.go) until it closes.
+			if h.Step == nil || h.Tool == "" {
+				return e, false
+			}
+			e.Kind, e.Title, e.Body, e.Artifacts = "tool_start", excerpt(h.Tool, 80, false), excerpt(h.Command, 200, true), h.Artifacts
 		}
 	case "PostToolUse":
+		if h.Tool != "ask_question" && h.Tool != "ask_permission" {
+			// Another tool's step closed: its watch ends.
+			if h.Step == nil {
+				return e, false
+			}
+			e.Kind = "tool_end"
+			return e, true
+		}
 		// The user answered the question or the permission request: the same
 		// turn continues.
-		if h.Tool != "ask_question" && h.Tool != "ask_permission" {
-			return e, false
-		}
 		e.Kind = "resume"
 	case "Stop":
 		if !h.HasFullyIdle || !h.FullyIdle {
@@ -404,13 +520,16 @@ func agentEventFromAgy(h notifier.AgyHook, getenv func(string) string) (agentEve
 			e.Kind = "background"
 			return e, true
 		}
-		switch h.Termination {
-		case "model_stop":
+		// The real agy sends enum names in upper case (lab, round 03: a
+		// normal end is NO_TOOL_CALL: the model answered without calling a
+		// tool); the documented examples are lower case.
+		switch strings.ToLower(h.Termination) {
+		case "model_stop", "no_tool_call":
 			e.Kind = "stop"
 		case "error", "max_steps_exceeded":
 			// Deliberately no raw error text: it can name paths or commands.
 			e.Kind, e.Title = "failure", "Antigravity stopped with an error"
-			if h.Termination == "max_steps_exceeded" {
+			if strings.EqualFold(h.Termination, "max_steps_exceeded") {
 				e.Title = "Antigravity reached the step limit"
 			}
 		default:
@@ -447,13 +566,13 @@ func postAgentEvent(ctx context.Context, dir string, e agentEvent) error {
 	return nil
 }
 
-// postAgentEventCompat posts the event with its route facts. A daemon that
-// predates them rejects the event entirely, and the notification matters more
-// than the route, so that one answer is retried without them.
+// postAgentEventCompat posts the event with its route facts and call key. A
+// daemon that predates them rejects the event entirely, and the notification
+// matters more than the route, so that one answer is retried without them.
 func postAgentEventCompat(ctx context.Context, dir string, e agentEvent) error {
 	err := postAgentEvent(ctx, dir, e)
-	if e.Source != nil && errors.Is(err, errEventIncompatible) {
-		e.Source = nil
+	if (e.Source != nil || e.Call != "") && errors.Is(err, errEventIncompatible) {
+		e.Source, e.Call = nil, ""
 		return postAgentEvent(ctx, dir, e)
 	}
 	return err
@@ -487,13 +606,22 @@ type sessionState struct {
 	hasResume  bool
 	// The question the agent asked and the user has not answered yet.
 	question, options string
+	// waiting: the last decided event asked the user (question or approval)
+	// and nothing has answered it yet.
+	waiting bool
+	// waitCall: the codex tool call the wait is about (codexCall); only an
+	// event of that call ends the wait.
+	waitCall string
 	// Read-only inventory identity and outcome: what the last accepted event
 	// proved, kept for `inventory`. decide never reads these back, so the
 	// notification decisions above stay exactly what they were.
 	agent, mux, hcAddress, pane, project string
 	hcSession, tmuxSocket                string
-	state, stateMessage                  string
-	stateAt                              time.Time
+	// thread is the agent's raw session id, for the inventory route: the App
+	// derives details.session from agent + thread.
+	thread              string
+	state, stateMessage string
+	stateAt             time.Time
 }
 
 // tracker holds per-session turn state (in memory: a restart only forgets
@@ -546,10 +674,13 @@ func (t *tracker) decide(e agentEvent, s settings, now time.Time) decision {
 	if e.Mux != "" {
 		st.mux = e.Mux
 	}
-	if e.Project != "" {
+	// The session's project is the first one it reported: a later event from a
+	// subfolder or another checkout keeps the name the session started with.
+	if st.project == "" {
 		st.project = e.Project
 	}
 	if e.Source != nil {
+		st.thread = e.Source.Thread
 		if e.Source.HcAddress != "" {
 			st.hcAddress = e.Source.HcAddress
 		}
@@ -565,7 +696,7 @@ func (t *tracker) decide(e agentEvent, s settings, now time.Time) decision {
 	}
 	firstSighting := !st.heard
 	st.heard = true
-	d := &eventDetails{Agent: e.Agent, Session: e.Session, Project: e.Project, Visibility: "silent"}
+	d := &eventDetails{Agent: e.Agent, Session: e.Session, Project: st.project, Visibility: "silent"}
 	status, id := "completed", ""
 	// A reported execution is final: a replayed or late Stop/failure for it must
 	// not complete a newer turn. Background stops are not gated, so a later stop
@@ -580,6 +711,9 @@ func (t *tracker) decide(e agentEvent, s settings, now time.Time) decision {
 	case "prompt":
 		// Any new prompt, including the agent's recorded answer, closes the question.
 		st.question, st.options = "", ""
+		// A new turn: the previous turn's Stop no longer makes this turn's
+		// answer in the terminal (resume) stale.
+		st.stopped = false
 		st.start, st.armed, st.prompt = now, e.Armed, e.Body
 		d.Category, d.Title, d.Body = "task_started", e.Title, e.Body
 		id = eventID(key, "prompt", strconv.FormatInt(now.UnixNano(), 10))
@@ -661,6 +795,18 @@ func (t *tracker) decide(e agentEvent, s settings, now time.Time) decision {
 		if st.stopped {
 			return decision{Reason: "stale_event"}
 		}
+		if e.Agent != "agy" && !st.waiting {
+			// Claude's PostToolUse fires for every tool; only one that ends a
+			// wait is news.
+			return decision{Reason: "not_waiting"}
+		}
+		if e.Agent == "codex" && (e.Call == "" || e.Call != st.waitCall) {
+			// Another call's tool event (a parallel tool, a later command
+			// after a denial): the asked call is still unanswered. A stale
+			// "Needs you" is better than a missed one.
+			return decision{Reason: "other_call"}
+		}
+		st.waiting = false
 		if e.Agent == "agy" && e.Step != nil {
 			// PostToolUse repeats the step it followed: a replay for the same step
 			// is the same answer, and an older step is out of order.
@@ -675,11 +821,36 @@ func (t *tracker) decide(e agentEvent, s settings, now time.Time) decision {
 		}
 		st.question, st.options, st.running = "", "", true
 		d.Category, d.Visibility = "task_started", "silent"
+		if e.Title != "" {
+			// What the user did: "Answered: <question>" or "Allowed <tool>".
+			d.Title = e.Title
+		}
 		if e.Step != nil {
 			id = eventID(key, "resume", agyCounterString(e.Step))
 		} else {
 			id = eventID(key, "resume", strconv.FormatInt(now.UnixNano(), 10))
 		}
+	case "tool_start":
+		// An agy tool step opened: the daemon watches its status (agy_steps.go);
+		// by itself it is no news.
+		return decision{Reason: "tool_open"}
+	case "tool_end":
+		return decision{Reason: "tool_closed"}
+	case "denied":
+		// The user denied agy's permission request in the terminal (the step's
+		// status went from WAITING to CANCELED; agy sends no hook). agy ends the
+		// turn and waits for the next instruction: the turn is done (ruling,
+		// round 04 G2), silently, and the Needs you ends.
+		if st.stopped {
+			return decision{Reason: "already_stopped"}
+		}
+		if e.Step != nil && st.hasResume && *e.Step <= st.resumeStep {
+			return decision{Reason: "duplicate_event"}
+		}
+		st.start, st.armed, st.running, st.stopped = time.Time{}, false, false, true
+		st.question, st.options = "", ""
+		d.Category, d.Title, d.Body = "task_complete", e.Title, e.Body
+		id = eventID(key, "denied", agyCounterString(e.Step))
 	case "background":
 		// Stop with fullyIdle=false (or the field missing): background work
 		// continues, so this is neither completion nor a new activity state.
@@ -774,11 +945,25 @@ func (t *tracker) decide(e agentEvent, s settings, now time.Time) decision {
 		} else {
 			id = eventID(key, "stop", strconv.FormatInt(start.UnixNano(), 10))
 		}
-		if st.question != "" {
+		if st.question != "" && e.Agent == "codex" {
 			// Codex's async question ends the turn at once: the turn is not done,
 			// it waits for the answer. Stay "needs you" (banner already sent).
 			status, d.Category, d.Title, d.Body, d.Visibility = "attention", "question", st.question, st.options, "silent"
+		} else {
+			// Claude, dsh and agy ask inside the turn: an answer given in the
+			// terminal fires no prompt hook, and the Stop that follows is the
+			// turn ending. It closes the question, so no Needs you outlives it.
+			st.question, st.options = "", ""
 		}
+	}
+	switch {
+	case d.Category == "question" || d.Category == "approval_required":
+		st.waiting = true
+		if e.Kind == "question" || e.Kind == "approval" {
+			st.waitCall = e.Call
+		}
+	case e.Kind == "prompt" || e.Kind == "stop" || e.Kind == "session_end" || e.Kind == "invocation" || e.Kind == "resume" || e.Kind == "denied":
+		st.waiting, st.waitCall = false, ""
 	}
 	if state := inventoryStateAfter(d); e.Kind != "session_end" && state != "" {
 		// Inventory only: the state this event left the session in. Recorded even
@@ -830,6 +1015,7 @@ func inventoryStateMessage(d *eventDetails) string {
 type trackedConversation struct {
 	Agent, Mux, HcAddress, Pane, Project string
 	HcSession, TmuxSocket                string
+	Thread                               string
 	State, Message                       string
 	Since, Seen                          int64
 }
@@ -855,7 +1041,7 @@ func (t *tracker) inventoryStates(now time.Time) []trackedConversation {
 			state = "idle"
 		}
 		entry := trackedConversation{Agent: st.agent, Mux: st.mux, HcAddress: st.hcAddress, Pane: st.pane, Project: st.project,
-			HcSession: st.hcSession, TmuxSocket: st.tmuxSocket,
+			HcSession: st.hcSession, TmuxSocket: st.tmuxSocket, Thread: st.thread,
 			State: state, Message: st.stateMessage, Since: st.stateAt.Unix(), Seen: st.seen.Unix()}
 		key := routeKey(st.hcSession, st.hcAddress, st.tmuxSocket, st.pane)
 		if key == "" {

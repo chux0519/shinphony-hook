@@ -16,7 +16,10 @@ import (
 // Deliberately narrow: this release only chains the known Computer Use callback.
 // Arbitrary existing commands and shell wrappers still require explicit migration.
 func ComputerUseCommand(args []string) bool {
-	return len(args) == 2 && filepath.IsAbs(args[0]) && strings.HasSuffix(filepath.ToSlash(args[0]), "/Codex Computer Use.app/Contents/SharedSupport/SkyComputerUseClient.app/Contents/MacOS/SkyComputerUseClient") && args[1] == "turn-ended"
+	if len(args) != 2 || args[1] != "turn-ended" {
+		return false
+	}
+	return windowsComputerUsePath(args[0]) || filepath.IsAbs(args[0]) && strings.HasSuffix(filepath.ToSlash(args[0]), "/Codex Computer Use.app/Contents/SharedSupport/SkyComputerUseClient.app/Contents/MacOS/SkyComputerUseClient")
 }
 
 func DecodeComputerUseChain(encoded string) ([]string, error) {

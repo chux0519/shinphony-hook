@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -200,10 +201,30 @@ func refreshService(dir, creds, exe string) error {
 }
 
 func uninstallService(dir string) error {
-	if err := powershell(`$name=` + psLiteral(serviceName(dir)) + `; $task=Get-ScheduledTask -TaskName $name -ErrorAction Stop; $owner=$task.Principal.UserId; if($owner -notlike 'S-1-*'){$owner=([System.Security.Principal.NTAccount]::new($owner)).Translate([System.Security.Principal.SecurityIdentifier]).Value}; if($owner -ne [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value){throw 'owner_mismatch'}; Stop-ScheduledTask -TaskName $name; Unregister-ScheduledTask -TaskName $name -Confirm:$false`); err != nil {
+	if err := powershell(windowsServiceUninstallScript(serviceName(dir), filepath.Clean(dir), os.Getpid())); err != nil {
 		return err
 	}
 	return awaitStopped(dir)
+}
+
+// windowsServiceUninstallScript stops and removes this account's task, then
+// stops any release supervisor or worker still running from the state folder:
+// once the task's own process has exited, Stop-ScheduledTask no longer reaches
+// the supervisor it started, and that old worker keeps the service socket.
+func windowsServiceUninstallScript(name, folder string, keep int) string {
+	return `$name=` + psLiteral(name) + `; $folder=` + psLiteral(folder) + `; $keep=` + strconv.Itoa(keep) + `
+$task=Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+if ($null -ne $task) {
+  $owner=$task.Principal.UserId; if($owner -notlike 'S-1-*'){$owner=([System.Security.Principal.NTAccount]::new($owner)).Translate([System.Security.Principal.SecurityIdentifier]).Value}
+  if($owner -ne [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value){throw 'owner_mismatch'}
+  Stop-ScheduledTask -TaskName $name; Unregister-ScheduledTask -TaskName $name -Confirm:$false
+}
+Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+  ($_.ProcessId -ne $keep) -and $_.ExecutablePath -and
+  [string]::Equals([System.IO.Path]::GetDirectoryName($_.ExecutablePath), $folder, [System.StringComparison]::OrdinalIgnoreCase) -and
+  ([System.IO.Path]::GetFileName($_.ExecutablePath) -match '^(shinphony-hook|agent)-[0-9a-f]{64}\.exe$') -and
+  ([string]$_.CommandLine -match '\s(supervise|serve)\s*$')
+} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`
 }
 
 // The background task runs as the user (never elevated), so the supervisor can
@@ -216,21 +237,6 @@ const windowsServiceLogName = "service.log"
 
 // windowsServiceLogLimit bounds both what is kept and what is read back.
 const windowsServiceLogLimit = 8 * 1024
-
-// tailBuffer keeps the last limit bytes written to it, so a supervisor that runs
-// for hours does not grow with its worker's output.
-type tailBuffer struct {
-	buf   []byte
-	limit int
-}
-
-func (t *tailBuffer) Write(p []byte) (int, error) {
-	t.buf = append(t.buf, p...)
-	if len(t.buf) > t.limit {
-		t.buf = append(t.buf[:0], t.buf[len(t.buf)-t.limit:]...)
-	}
-	return len(p), nil
-}
 
 // recordServiceLog replaces the log with the worker's last failure. It is a
 // diagnostic, never state, so a write that fails is ignored.

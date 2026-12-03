@@ -1,0 +1,113 @@
+{
+  "schema": 1,
+  "scenario": "dsh-hc-subfolder-approval",
+  "agent": "dsh",
+  "mux": "hc",
+  "cwd": "subfolder",
+  "steps": [
+    {
+      "at": "2026-11-19T05:56:05Z",
+      "hook": "UserPromptSubmit",
+      "cwd": "<repo>/lib",
+      "response": {
+        "destinations": 1,
+        "queued": true,
+        "visibility": "silent"
+      },
+      "pushes": [
+        {
+          "eventId": "76b4404635a939c5a8498b60b84d2ab334ec8b9ad7d7e30887b104b3995e2a49",
+          "status": "completed",
+          "category": "task_started",
+          "silent": true,
+          "details": {
+            "category": "task_started",
+            "agent": "dsh",
+            "session": "7f509a86b91ba852a9676c4e51d5f684",
+            "body": "fix the build",
+            "project": "Shinsoku",
+            "visibility": "silent",
+            "route": {
+              "version": 1,
+              "agent": "dsh",
+              "thread": "d5400000-0000-4000-8000-000000000002",
+              "title": "claude-shinsoku",
+              "multiplexer": "hc",
+              "session": "claude-shinsoku",
+              "window": "t7",
+              "route": "76b4404635a939c5a8498b60b84d2ab334ec8b9ad7d7e30887b104b3995e2a49",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "space": "herdr-core"
+            }
+          },
+          "liveActivityRoute": {
+            "version": 1,
+            "agent": "dsh",
+            "thread": "d5400000-0000-4000-8000-000000000002",
+            "title": "claude-shinsoku",
+            "multiplexer": "hc",
+            "session": "claude-shinsoku",
+            "window": "t7",
+            "route": "76b4404635a939c5a8498b60b84d2ab334ec8b9ad7d7e30887b104b3995e2a49",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "space": "herdr-core"
+          }
+        }
+      ]
+    },
+    {
+      "at": "2026-11-19T05:56:20Z",
+      "hook": "Notification:permission_prompt",
+      "cwd": "<repo>/lib",
+      "response": {
+        "destinations": 1,
+        "queued": true,
+        "visibility": "banner"
+      },
+      "pushes": [
+        {
+          "eventId": "fe75333d48d9c0cccc2f06b7b28938acf0ee22ce2cfeadaf0088a240e91d7165",
+          "status": "attention",
+          "category": "approval_required",
+          "silent": false,
+          "details": {
+            "category": "approval_required",
+            "agent": "dsh",
+            "session": "7f509a86b91ba852a9676c4e51d5f684",
+            "title": "Claude needs your permission to use Bash",
+            "body": "fix the build",
+            "project": "Shinsoku",
+            "visibility": "banner",
+            "lines": [
+              "Claude needs your permission to use Bash"
+            ],
+            "route": {
+              "version": 1,
+              "agent": "dsh",
+              "thread": "d5400000-0000-4000-8000-000000000002",
+              "title": "claude-shinsoku",
+              "multiplexer": "hc",
+              "session": "claude-shinsoku",
+              "window": "t7",
+              "route": "fe75333d48d9c0cccc2f06b7b28938acf0ee22ce2cfeadaf0088a240e91d7165",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "space": "herdr-core"
+            }
+          },
+          "liveActivityRoute": {
+            "version": 1,
+            "agent": "dsh",
+            "thread": "d5400000-0000-4000-8000-000000000002",
+            "title": "claude-shinsoku",
+            "multiplexer": "hc",
+            "session": "claude-shinsoku",
+            "window": "t7",
+            "route": "fe75333d48d9c0cccc2f06b7b28938acf0ee22ce2cfeadaf0088a240e91d7165",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "space": "herdr-core"
+          }
+        }
+      ]
+    }
+  ]
+}

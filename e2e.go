@@ -193,23 +193,32 @@ func (p *e2ePlaintext) trim() bool {
 	}
 }
 
-// trimRoute shortens what a tap can live without, in order: the display title,
-// then the window, then the hc conversation labels. The routing fields
-// (version, agent, thread, multiplexer, session, route, binary) never leave, so
-// a trimmed route still opens the right session.
+// trimRoute shortens what a tap can live without, in order: the hc
+// conversation labels (parent title, space, parent), then the display title.
+// The routing fields (version, agent, thread, multiplexer, session, window,
+// route, binary) never leave: the window is the pane or hc address, and a route
+// without it is no route. The App derives the session key from agent + thread.
 func trimRoute(r *taskContext) bool {
 	if r == nil {
 		return false
+	}
+	for _, field := range []*string{&r.ParentTitle, &r.Space, &r.Parent} {
+		if *field != "" {
+			*field = ""
+			return true
+		}
 	}
 	if title := halfRunes(r.Title); title != r.Title {
 		r.Title = title
 		return true
 	}
-	for _, field := range []*string{&r.Window, &r.ParentTitle, &r.Space, &r.Parent} {
-		if *field != "" {
-			*field = ""
-			return true
-		}
+	if r.Rex != nil {
+		r.Rex = nil
+		return true
+	}
+	if r.Multiplexer == "rex" && r.Session != "" {
+		r.Session = ""
+		return true
 	}
 	return false
 }
@@ -298,8 +307,22 @@ func e2ePreviewLines(preview string) []string {
 // e2eFields builds the private part of the relay request: the envelope plus the
 // routing the relay still needs. Nothing readable is left in it.
 func e2eFields(rnd io.Reader, phonePub []byte, hostRef string, details *eventDetails, context *taskContext) (map[string]any, error) {
+	fields, _, err := e2eFieldsTrace(rnd, phonePub, hostRef, details, context)
+	return fields, err
+}
+
+// e2eSealed is what the phone opens from one private push: the alert
+// plaintext, the Live Activity route (nil when it could not be sealed) and the
+// route fields trimmed to fit. For the trace only.
+type e2eSealed struct {
+	plain   *e2ePlaintext
+	live    *taskContext
+	trimmed []string
+}
+
+func e2eFieldsTrace(rnd io.Reader, phonePub []byte, hostRef string, details *eventDetails, context *taskContext) (map[string]any, e2eSealed, error) {
 	if details == nil || details.Category == "" {
-		return nil, errors.New("e2e_details_missing")
+		return nil, e2eSealed{}, errors.New("e2e_details_missing")
 	}
 	p := &e2ePlaintext{
 		Category: details.Category, Agent: details.Agent, Session: details.Session,
@@ -310,6 +333,7 @@ func e2eFields(rnd io.Reader, phonePub []byte, hostRef string, details *eventDet
 		return e2eSeal(rnd, phonePub, hostRef, plaintext)
 	}
 	var route *taskContext
+	var out e2eSealed
 	var routeEnvelope e2eEnvelope
 	hasRoute := false
 	if context != nil {
@@ -320,13 +344,24 @@ func e2eFields(rnd io.Reader, phonePub []byte, hostRef string, details *eventDet
 		route = &tap
 		if sealed, err := e2eSealRoute(seal, route); err == nil {
 			routeEnvelope, hasRoute = sealed, true
+			live := *route
+			out.live = &live
 		}
 		p.Route = route
+		if context.Multiplexer == "rex" {
+			full := *context
+			full.Preview = ""
+			p.Route = &full
+		}
 		p.Lines = e2ePreviewLines(context.Preview)
 	}
 	envelope, err := e2eSealPlaintext(seal, p)
 	if err != nil {
-		return nil, err
+		return nil, e2eSealed{}, err
+	}
+	out.plain = p
+	if context != nil && route != nil {
+		out.trimmed = trimmedRouteFields(*context, *route)
 	}
 	fields := map[string]any{
 		"category": p.Category,
@@ -339,7 +374,28 @@ func e2eFields(rnd io.Reader, phonePub []byte, hostRef string, details *eventDet
 	if hasRoute {
 		fields["routeE2E"] = routeEnvelope
 	}
-	return fields, nil
+	return fields, out, nil
+}
+
+// trimmedRouteFields names the route fields trimRoute shortened, in its order.
+func trimmedRouteFields(before, after taskContext) []string {
+	var out []string
+	rex := func(c taskContext) string {
+		if c.Rex == nil {
+			return ""
+		}
+		return c.Rex.Block
+	}
+	for _, f := range []struct {
+		name          string
+		before, after string
+	}{{"parentTitle", before.ParentTitle, after.ParentTitle}, {"space", before.Space, after.Space}, {"parent", before.Parent, after.Parent},
+		{"title", before.Title, after.Title}, {"rex", rex(before), rex(after)}, {"session", before.Session, after.Session}} {
+		if f.before != f.after {
+			out = append(out, f.name)
+		}
+	}
+	return out
 }
 
 // randomReader is the production randomness for sealing.

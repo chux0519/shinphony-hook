@@ -36,12 +36,6 @@ func processName(ctx context.Context, pid int) string {
 	return strings.TrimSpace(raw)
 }
 
-// terminalEnvKeys locate an agent's terminal. Codex starts hook processes
-// with an empty environment and replays only what shell_environment_policy
-// allows ("core" drops them), so the hook reads them from the agent itself.
-var terminalEnvKeys = map[string]bool{"HC_TERMINAL_ID": true, "HC_TERMINAL_SOCKET": true, "HC_SESSION": true,
-	"TMUX": true, "TMUX_PANE": true, "CODEX_HOME": true}
-
 // processEnv returns terminalEnvKeys from a process the user owns: Linux
 // /proc/<pid>/environ (exact); macOS `ps eww` (space-separated, so a value
 // containing a space is skipped).

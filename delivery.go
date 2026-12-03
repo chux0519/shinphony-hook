@@ -15,7 +15,43 @@ type result struct {
 	Code  string
 	Retry bool
 	After time.Duration
+	// Trace only (trace.go): never read by the outbox.
+	Trace *deliveryTrace
 }
+
+// deliveryTrace is what one send saw, for the trace: the pairing kind, the push
+// as the phone opens it, the route fields trimmed for the Live Activity and the
+// relay's answer.
+type deliveryTrace struct {
+	Pairing string
+	// Host is traceHost(hostId): which pairing this send went to.
+	Host        string
+	Push        map[string]any
+	Trimmed     []string
+	LiveDropped bool
+	Relay       *relayAnswer
+	// AtRefused: the relay refused `at` (it predates it); the event went
+	// again without it.
+	AtRefused bool
+}
+
+type relayAnswer struct {
+	Status    int
+	Error     string
+	Field     string
+	Duplicate bool
+	// Live is the relay's Live Activity decision: "took", "kept", or
+	// "older_event" when it kept the activity on a newer event than this one
+	// (it arrived late).
+	Live string
+}
+
+// eventAtKey carries the event's own time (ms) to deliver, which sends it as
+// `at`.
+type eventAtKey struct{}
+
+// atRefusedKey marks the resend without `at` (traced as atRefused).
+type atRefusedKey struct{}
 type sender func(context.Context, Event) result
 
 // taskContextOf reads the projection any caller may have attached.
@@ -49,6 +85,8 @@ type credential struct {
 	LiveActivityLines bool    `json:"liveActivityLines,omitempty"`
 }
 
+var deliveryRelayBase = "https://notify.potafree.net"
+
 func deliver(dir string, client *http.Client) sender {
 	var send sender
 	send = func(ctx context.Context, e Event) result {
@@ -72,9 +110,13 @@ func deliver(dir string, client *http.Client) sender {
 			return result{Code: "invalid_credential"}
 		}
 		fields := map[string]any{"eventId": e.ID, "status": e.Status}
+		trace := &deliveryTrace{Pairing: "plain", Host: traceHost(c.Host), AtRefused: ctx.Value(atRefusedKey{}) == true}
 		snapshot, hasContext := taskContextOf(ctx)
 		// v2 agent-event details are top-level fields of the relay request.
 		details, hasDetails := ctx.Value(agentDetailsKey{}).(json.RawMessage)
+		if c.E2E == nil && hasContext && snapshot.Agent == "rex" {
+			return result{Code: "rex_private_only", Trace: trace}
+		}
 		if c.E2E != nil {
 			// Private: the text is sealed to the phone and only the routing the
 			// relay needs stays readable.
@@ -86,17 +128,19 @@ func deliver(dir string, client *http.Client) sender {
 			if hasContext {
 				context = &snapshot
 			}
-			private, err := e2eFields(randomReader, phonePub, e2eHostRef(e.Profile), &d, context)
+			private, sealed, err := e2eFieldsTrace(randomReader, phonePub, e2eHostRef(e.Profile), &d, context)
 			if err != nil {
 				if identifier.MatchString(err.Error()) {
 					return result{Code: err.Error()}
 				}
 				return result{Code: "e2e_failed"}
 			}
+			trace.Pairing, trace.Trimmed, trace.LiveDropped = "private", sealed.trimmed, context != nil && sealed.live == nil
+			trace.Push = tracePush(e, sealed.plain, sealed.live)
 			for key, value := range private {
 				fields[key] = value
 			}
-			if c.LiveActivityLines {
+			if c.LiveActivityLines && !(hasContext && snapshot.Multiplexer == "rex") {
 				// Opted in: today's title and terminal lines travel in the clear for
 				// the Live Activity. The alert is still the sealed envelope above.
 				for _, field := range []struct{ name, value string }{
@@ -110,40 +154,54 @@ func deliver(dir string, client *http.Client) sender {
 					fields["context"] = context
 				}
 				fields["liveLines"] = true
+				trace.Pairing = "private+lines"
 			}
 			delete(fields, "visibility")
 		} else {
-			if hasContext {
+			if hasContext && snapshot.Multiplexer != "rex" {
 				fields["context"] = snapshot
 			}
 			if hasDetails && json.Unmarshal(details, &fields) != nil {
 				return result{Code: "invalid_event"}
 			}
+			trace.Push = plainTracePush(e, details, snapshot, hasContext)
 		}
 		fields["eventId"], fields["status"] = e.ID, e.Status
+		at, _ := ctx.Value(eventAtKey{}).(int64)
+		if at > 0 {
+			fields["at"] = at
+		}
 		body, _ := json.Marshal(fields)
-		req, _ := http.NewRequestWithContext(ctx, "POST", "https://notify.potafree.net"+prefix+"/v1/events", bytes.NewReader(body))
+		req, _ := http.NewRequestWithContext(ctx, "POST", deliveryRelayBase+prefix+"/v1/events", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 		resp, err := client.Do(req)
 		if err != nil {
-			return result{Code: "network_unavailable", Retry: true}
+			// Traced with its pairing: the request may have reached the relay
+			// and only the answer was lost (the retry then comes back duplicate).
+			return result{Code: "network_unavailable", Retry: true, Trace: trace}
 		}
 		defer resp.Body.Close()
 		data, err := io.ReadAll(io.LimitReader(resp.Body, 8193))
+		trace.Relay = readRelayAnswer(resp.StatusCode, data)
 		if resp.StatusCode == 200 || resp.StatusCode == 202 {
 			var r struct {
 				Accepted bool `json:"accepted"`
 			}
 			if err == nil && len(data) <= 8192 && json.Unmarshal(data, &r) == nil && r.Accepted {
-				return result{Code: "accepted"}
+				return result{Code: "accepted", Trace: trace}
 			}
-			return result{Code: "invalid_response", Retry: true}
+			return result{Code: "invalid_response", Retry: true, Trace: trace}
 		}
 		if resp.StatusCode == 400 && c.E2E != nil {
 			// A relay without e2e support. Never degrade a private event to the
 			// plaintext path: the user chose encryption, so it is dropped instead.
-			return result{Code: "relay_v1_e2e_unsupported"}
+			return result{Code: "relay_v1_e2e_unsupported", Trace: trace}
+		}
+		if resp.StatusCode == 400 && at > 0 && trace.Relay.Error == "invalid_fields" && (trace.Relay.Field == "fields.at" || trace.Relay.Field == "") {
+			// A relay from before `at`: send it once more without the time. The
+			// Live Activity order is a nicety; the delivery is not.
+			return send(context.WithValue(context.WithValue(ctx, eventAtKey{}, int64(0)), atRefusedKey{}, true), e)
 		}
 		if resp.StatusCode == 400 && hasDetails {
 			var r struct {
@@ -153,7 +211,7 @@ func deliver(dir string, client *http.Client) sender {
 				// A relay without v2 support. A banner degrades to the old
 				// event; a silent one is dropped, since v1 can only alert.
 				if fields["visibility"] == "silent" {
-					return result{Code: "relay_v1_silent_dropped"}
+					return result{Code: "relay_v1_silent_dropped", Trace: trace}
 				}
 				return send(context.WithValue(ctx, agentDetailsKey{}, nil), e)
 			}
@@ -166,7 +224,7 @@ func deliver(dir string, client *http.Client) sender {
 		} else if t, err := http.ParseTime(header); err == nil {
 			after = time.Until(t)
 		}
-		return result{Code: "http_" + strconv.Itoa(resp.StatusCode), Retry: retry, After: after}
+		return result{Code: "http_" + strconv.Itoa(resp.StatusCode), Retry: retry, After: after, Trace: trace}
 	}
 	return send
 }

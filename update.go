@@ -239,6 +239,7 @@ func checkUpdate(dir, creds string, minSequence int64) error {
 	if err := prepareDir(ud); err != nil {
 		return err
 	}
+	_ = ensureUpdatesConfigured(dir)
 	unlock, err := lockDir(ud)
 	if err != nil {
 		return errors.New("update_busy")
@@ -368,6 +369,38 @@ func configureUpdates(dir string, input io.Reader) error {
 	if d.Decode(&p) != nil || d.Decode(new(any)) != io.EOF {
 		return errors.New("invalid_update_policy")
 	}
+	if err := storeUpdatePolicy(dir, p, false); err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(map[string]bool{"configured": true})
+}
+
+func startUpdate(dir, creds string) error {
+	if _, err := os.Lstat(filepath.Join(dir, "updates-disabled")); err == nil || !os.IsNotExist(err) {
+		return nil
+	}
+	_ = ensureUpdatesConfigured(dir)
+	// Missing opt-in is a no-op, including on hosts whose daemon was uninstalled.
+	var p updatePolicy
+	if err := readPrivateJSON(filepath.Join(dir, "updates", "policy.json"), &p); err != nil || !p.Enabled {
+		return nil
+	}
+	// Never resurrect a removed service as a side effect of opening a terminal.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	c, err := dialLocal(ctx, dir)
+	if err != nil {
+		return nil
+	}
+	c.Close()
+	exe, err := executablePath()
+	if err != nil {
+		return err
+	}
+	return detachUpdater(exe, dir, creds)
+}
+
+func storeUpdatePolicy(dir string, p updatePolicy, onlyIfMissing bool) error {
 	for _, raw := range []string{p.MetadataURL, p.TargetsURL} {
 		u, e := url.Parse(raw)
 		if e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -392,6 +425,9 @@ func configureUpdates(dir string, input io.Reader) error {
 	defer unlock()
 	path := filepath.Join(ud, "policy.json")
 	if _, err = os.Lstat(path); err == nil {
+		if onlyIfMissing {
+			return nil
+		}
 		if err = privatePath(path, false); err != nil {
 			return err
 		}
@@ -417,32 +453,5 @@ func configureUpdates(dir string, input io.Reader) error {
 	if ce != nil {
 		return ce
 	}
-	if err = os.Rename(f.Name(), path); err != nil {
-		return err
-	}
-	return json.NewEncoder(os.Stdout).Encode(map[string]bool{"configured": true})
-}
-
-func startUpdate(dir, creds string) error {
-	if _, err := os.Lstat(filepath.Join(dir, "updates-disabled")); err == nil || !os.IsNotExist(err) {
-		return nil
-	}
-	// Missing opt-in is a no-op, including on hosts whose daemon was uninstalled.
-	var p updatePolicy
-	if err := readPrivateJSON(filepath.Join(dir, "updates", "policy.json"), &p); err != nil || !p.Enabled {
-		return nil
-	}
-	// Never resurrect a removed service as a side effect of opening a terminal.
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	c, err := dialLocal(ctx, dir)
-	if err != nil {
-		return nil
-	}
-	c.Close()
-	exe, err := executablePath()
-	if err != nil {
-		return err
-	}
-	return detachUpdater(exe, dir, creds)
+	return os.Rename(f.Name(), path)
 }

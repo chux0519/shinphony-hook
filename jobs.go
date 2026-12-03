@@ -195,7 +195,11 @@ func registerSetup(mux *http.ServeMux, q *queue, manager notifier.Manager, wakeI
 		// The App revokes at the relay first. Cancel durable work before removing
 		// credentials, so an interrupted reset can safely be retried.
 		if err := manager.ValidateReset(p.Profile, p.Lane, p.Host); err != nil {
-			http.Error(w, "pairing_mismatch", 409)
+			code := "pairing_mismatch"
+			if !errors.Is(err, notifier.ErrPairingMismatch) && identifier.MatchString(err.Error()) {
+				code = err.Error()
+			}
+			http.Error(w, code, 409)
 			return
 		}
 		tx, err := q.db.Begin()
@@ -223,6 +227,9 @@ func registerSetup(mux *http.ServeMux, q *queue, manager notifier.Manager, wakeI
 			Profile string `json:"profile"`
 			Lane    string `json:"lane"`
 			Host    string `json:"hostId"`
+			// The App's phone tag (iter-20261130-pairing-replace): tags an
+			// untagged pairing (the next reach) and answers thisPhone.
+			Phone string `json:"phone,omitempty"`
 		}
 		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		d.DisallowUnknownFields()
@@ -230,12 +237,34 @@ func registerSetup(mux *http.ServeMux, q *queue, manager notifier.Manager, wakeI
 			http.Error(w, "invalid_pairing", 400)
 			return
 		}
+		if p.Phone != "" && !notifier.ValidPhone(p.Phone) {
+			http.Error(w, "invalid_phone", 400)
+			return
+		}
 		paired, err := manager.Paired(p.Profile, p.Lane, p.Host)
 		if err != nil {
 			http.Error(w, "pairing_needs_reconciliation", 409)
 			return
 		}
-		out := map[string]any{"paired": paired, "e2eSupported": true}
+		// `phoneTagged` is present on every answer of a Hook that knows tags.
+		out := map[string]any{"paired": paired, "e2eSupported": true, "phoneTagged": false}
+		if paired {
+			tag, e := manager.PhoneTag(p.Profile)
+			if e == nil && tag == "" && p.Phone != "" {
+				q.profileMu.Lock()
+				if manager.UpdatePairing(p.Profile, p.Lane, p.Host, notifier.PairingSettings{Phone: p.Phone}) == nil {
+					tag, e = manager.PhoneTag(p.Profile)
+				}
+				q.profileMu.Unlock()
+				wake()
+			}
+			if e == nil {
+				out["phoneTagged"] = tag != ""
+				if p.Phone != "" && tag != "" {
+					out["thisPhone"] = tag == p.Phone
+				}
+			}
+		}
 		if paired {
 			// The App shows the Live Activity choice per host; `private` tells it
 			// this pairing carries a key. `e2eSupported` says this Hook accepts the
@@ -284,6 +313,9 @@ func registerSetup(mux *http.ServeMux, q *queue, manager notifier.Manager, wakeI
 			// it) and an object (set or rotate it) stay distinguishable.
 			E2E               json.RawMessage `json:"e2e,omitempty"`
 			LiveActivityLines *bool           `json:"liveActivityLines,omitempty"`
+			// The App's phone tag: stored by a fresh pair; an update stores it
+			// only when the pairing has none (a different tag is never stored).
+			Phone string `json:"phone,omitempty"`
 		}
 		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		d.DisallowUnknownFields()
@@ -297,6 +329,11 @@ func registerSetup(mux *http.ServeMux, q *queue, manager notifier.Manager, wakeI
 			http.Error(w, err.Error(), 400)
 			return
 		}
+		if p.Phone != "" && !notifier.ValidPhone(p.Phone) {
+			http.Error(w, "invalid_phone", 400)
+			return
+		}
+		settings.Phone = p.Phone
 		lines := p.LiveActivityLines != nil && *p.LiveActivityLines
 		paired, err := manager.Paired(p.Profile, p.Lane, p.Host)
 		if err == nil && paired {
@@ -307,6 +344,7 @@ func registerSetup(mux *http.ServeMux, q *queue, manager notifier.Manager, wakeI
 				json.NewEncoder(w).Encode(map[string]any{"paired": true, "deliveryVerified": false})
 				return
 			}
+			tagBefore, _ := manager.PhoneTag(p.Profile)
 			if err = manager.UpdatePairing(p.Profile, p.Lane, p.Host, settings); err != nil {
 				code := err.Error()
 				if !identifier.MatchString(code) {
@@ -322,17 +360,25 @@ func registerSetup(mux *http.ServeMux, q *queue, manager notifier.Manager, wakeI
 			if settings.LiveActivityLines != nil {
 				updated = append(updated, "liveActivityLines")
 			}
+			if p.Phone != "" && tagBefore == "" {
+				updated = append(updated, "phone")
+			}
 			private, lines := false, false
 			if value, keyed, e := manager.LiveActivityLines(p.Profile); e == nil {
 				lines, private = value, keyed
 			}
 			wake()
-			json.NewEncoder(w).Encode(map[string]any{"paired": true, "updated": updated,
-				"private": private, "liveActivityLines": lines})
+			answer := map[string]any{"paired": true, "updated": updated, "private": private, "liveActivityLines": lines}
+			if p.Phone != "" {
+				// A tagged pairing keeps its tag: a different one says false.
+				tag, _ := manager.PhoneTag(p.Profile)
+				answer["thisPhone"] = tag == p.Phone
+			}
+			json.NewEncoder(w).Encode(answer)
 			return
 		}
 		if err == nil {
-			err = manager.PairE2E(p.Profile, p.Lane, p.Host, p.Code, settings.E2E, lines)
+			err = manager.PairInput(p.Profile, p.Lane, p.Host, p.Code, notifier.PairingSettings{E2E: settings.E2E, LiveActivityLines: &lines, Phone: p.Phone})
 		}
 		if err != nil {
 			code := err.Error()

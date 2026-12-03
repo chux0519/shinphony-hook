@@ -1,0 +1,110 @@
+{
+  "schema": 1,
+  "agent": "claude",
+  "scenario": "approval-answered-on-host",
+  "recorded": "2026-11-20",
+  "model": "haiku",
+  "pairing": "private",
+  "faults": {},
+  "terminals": [
+    {
+      "mux": "hc",
+      "address": "t23q",
+      "name": "lab-claude-a-answered-98906",
+      "parent": "t21t",
+      "exit": 0,
+      "row": {
+        "address": "t23q",
+        "name": "lab-claude-a-answered-98906",
+        "state": "live",
+        "reason": null,
+        "created_ms": 1795156198911,
+        "status_ms": 0,
+        "pid": 0,
+        "cwd": "<repo>",
+        "parent": "t21t",
+        "labels": {
+          "where": "Shinphony / 1"
+        },
+        "status": null,
+        "foreground": null
+      }
+    }
+  ],
+  "outcome": {
+    "checks": [
+      {
+        "name": "agent ran (7 hook payloads)",
+        "result": "PASS"
+      },
+      {
+        "name": "every input decided or has a reason (6 inputs)",
+        "result": "PASS"
+      },
+      {
+        "name": "the relay accepted every push (6 sent)",
+        "result": "PASS"
+      },
+      {
+        "name": "scenario pushes: session_started task_started approval_required task_started task_comp…",
+        "result": "PASS"
+      },
+      {
+        "name": "one row per session (1 sessions, 1 panes)",
+        "result": "PASS"
+      },
+      {
+        "name": "D11: every push has a route (6 pushes)",
+        "result": "PASS"
+      },
+      {
+        "name": "one pane per session",
+        "result": "PASS"
+      },
+      {
+        "name": "pushes match the model (input, host, category, route)",
+        "result": "PASS"
+      },
+      {
+        "name": "taps open the pane (notification, Live Activity, row; early and late)",
+        "result": "PASS"
+      },
+      {
+        "name": "lifecycle events never take the Live Activity",
+        "result": "PASS"
+      },
+      {
+        "name": "no pairing retired",
+        "result": "PASS"
+      },
+      {
+        "name": "the pane is named",
+        "result": "PASS"
+      },
+      {
+        "name": "the answer on the host made a newer event for the session: task_started (resume), 2.5 s after the approval; the turn ended 29 s later",
+        "result": "PASS"
+      },
+      {
+        "name": "the Live Activity moved on from the ask",
+        "result": "PASS"
+      },
+      {
+        "name": "the phone knows the host and opens every push (6 alerts, 4 Live Activity updates)",
+        "result": "PASS"
+      },
+      {
+        "name": "the user's settings and hooks are not loaded (sentinel hook never ran)",
+        "result": "PASS"
+      }
+    ],
+    "pushes": [
+      "session_started",
+      "task_started",
+      "approval_required",
+      "task_started",
+      "task_complete",
+      "session_ended"
+    ]
+  }
+}

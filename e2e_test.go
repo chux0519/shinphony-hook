@@ -382,7 +382,7 @@ func TestE2ERouteTrimsToTheActivityBound(t *testing.T) {
 	phone := vectorKey(t, "phone")
 	hostRef := e2eHostRef("phone")
 	route := &taskContext{Version: 1, Agent: "codex", Thread: strings.Repeat("t", 64), Title: strings.Repeat("好", 400),
-		Multiplexer: "hc", Session: strings.Repeat("s", 80), Window: strings.Repeat("w", 80), Route: "evt-01",
+		Multiplexer: "hc", Session: strings.Repeat("s", 80), Window: "t1abcdefghijklmnopqrstuvwxyz0123", Route: "evt-01",
 		Binary: strings.Repeat("b", 64), Parent: "t1abcd", ParentTitle: strings.Repeat("p", 120), Space: strings.Repeat("q", 80)}
 	title := route.Title
 	envelope, err := e2eSealRoute(func(plaintext []byte) (e2eEnvelope, error) {
@@ -408,11 +408,16 @@ func TestE2ERouteTrimsToTheActivityBound(t *testing.T) {
 	}
 	for _, field := range []struct{ name, value string }{
 		{"version", "1"}, {"agent", got.Agent}, {"thread", got.Thread}, {"multiplexer", "hc"},
-		{"session", got.Session}, {"route", "evt-01"}, {"binary", got.Binary},
+		{"session", got.Session}, {"window", got.Window}, {"route", "evt-01"}, {"binary", got.Binary},
 	} {
 		if field.value == "" {
 			t.Fatalf("routing field %s was trimmed away", field.name)
 		}
+	}
+	// The hc labels go before the title, and the window (the pane address)
+	// never goes.
+	if got.Window != route.Window || got.ParentTitle != "" || got.Space != "" || got.Parent != "" {
+		t.Fatalf("trim order: %+v", got)
 	}
 	if got.Agent != "codex" || !utf8.ValidString(got.Title) {
 		t.Fatalf("%+v", got)

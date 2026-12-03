@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "scenario": "dsh-none-root-question",
+  "agent": "dsh",
+  "mux": "none",
+  "cwd": "root",
+  "steps": [
+    {
+      "at": "2026-11-19T05:56:05Z",
+      "hook": "UserPromptSubmit",
+      "cwd": "<repo>",
+      "response": {
+        "destinations": 1,
+        "queued": true,
+        "visibility": "silent"
+      },
+      "pushes": [
+        {
+          "eventId": "76b4404635a939c5a8498b60b84d2ab334ec8b9ad7d7e30887b104b3995e2a49",
+          "status": "completed",
+          "category": "task_started",
+          "silent": true,
+          "details": {
+            "category": "task_started",
+            "agent": "dsh",
+            "session": "7f509a86b91ba852a9676c4e51d5f684",
+            "body": "fix the build",
+            "project": "Shinsoku",
+            "visibility": "silent"
+          },
+          "liveActivityRoute": null
+        }
+      ]
+    },
+    {
+      "at": "2026-11-19T05:56:20Z",
+      "hook": "PreToolUse:AskUserQuestion",
+      "cwd": "<repo>",
+      "response": {
+        "destinations": 1,
+        "queued": true,
+        "visibility": "banner"
+      },
+      "pushes": [
+        {
+          "eventId": "7bb8b37b94cc73edc46e9c6a35f18d488fbf0068a8cd34450e9c1869353c9e6d",
+          "status": "attention",
+          "category": "question",
+          "silent": false,
+          "details": {
+            "category": "question",
+            "agent": "dsh",
+            "session": "7f509a86b91ba852a9676c4e51d5f684",
+            "title": "Which target?",
+            "body": "1. ios\n2. android",
+            "project": "Shinsoku",
+            "visibility": "banner"
+          },
+          "liveActivityRoute": null
+        }
+      ]
+    }
+  ]
+}

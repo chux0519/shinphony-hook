@@ -8,7 +8,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"math/rand"
 	"net"
 	"net.potafree/shinphony/hook/internal/notifier"
 	"net/http"
@@ -22,8 +21,8 @@ import (
 
 const version = "0.1.0-dev"
 
-// unsafeStateDirectory is the one error the state directory can produce, in the
-// CLI and in the background worker. Windows reads it back from the worker's log
+// unsafeStateDirectory starts every error the state directory can produce, in
+// the CLI and in the background worker, followed by the reason when known. Windows reads it back from the worker's log
 // to name the folder owner instead of a timeout (TF 160).
 const unsafeStateDirectory = "unsafe_state_directory"
 
@@ -40,6 +39,11 @@ func hookKind(args []string) (string, bool) {
 	return "", false
 }
 
+// agentEventsNow is the agent-events handler's clock. Only `lab --replay`
+// sets it: it shortens the waits between recorded payloads, and this clock
+// keeps each turn as long as it was recorded.
+var agentEventsNow = time.Now
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "task-intent" {
 		output, err := taskIntentOutput(os.Args[2:])
@@ -51,15 +55,30 @@ func main() {
 		return
 	}
 
+	if len(os.Args) > 1 && os.Args[1] == "lab" {
+		// A developer tool: real agents through a sandboxed Hook, a local relay
+		// and a phone sink. It never touches the user's configs or relay.
+		os.Exit(labCLI(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	if kind, ok := hookKind(os.Args[1:]); ok {
 		hookCLI(kind, os.Args[2:])
 		return
 	}
 	if err := run(); err != nil {
+		var refused attachRefusal
+		if errors.As(err, &refused) {
+			// attach-event (B7): the App reads the marker, the shell the code.
+			fmt.Print(attachRefusalMarker(refused))
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(refused.exitCode())
+		}
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
+
+var superviseWorker = supervise
+
 func run() error {
 	if err := privateUmask(); err != nil {
 		return errors.New("private_creation_policy_failed")
@@ -79,6 +98,10 @@ func run() error {
 	if sshPairSelected(args) {
 		return sshPairCLI(args[1:], os.Stdin, os.Stdout)
 	}
+	if len(args) > 0 && args[0] == "trace" {
+		// Read-only: prints or exports the event trace ring, never writes state.
+		return traceCLI(*dir, args[1:], os.Stdout, time.Now())
+	}
 	if len(args) > 0 && args[0] == "keys" {
 		return keysCLI(args[1:], os.Stdin, os.Stdout)
 	}
@@ -88,9 +111,12 @@ func run() error {
 	if !filepath.IsAbs(*creds) {
 		return errors.New("absolute_credentials_path_required")
 	}
+	defer setPrivateRepairRoots(*dir, *creds)()
+	defer notifier.SetRepairDirectory(*creds, noteStateDirRepair)()
+	defer flushStateDirRepairs(*dir)
 	if len(args) == 3 && args[0] == "set" {
 		if err = prepareDir(*dir); err != nil {
-			return errors.New(unsafeStateDirectory)
+			return stateDirectoryError(err)
 		}
 		return setSetting(*dir, args[1], args[2])
 	}
@@ -109,9 +135,9 @@ func run() error {
 	}
 	// debug-hc-capture is a read-only developer command: it takes an address and
 	// an optional event status, so it is the only form with two or three
-	// arguments after the command.
-	if len(args) < 1 || len(args) > 3 {
-		return errors.New("usage: " + commandName + " [flags] init|install-service|uninstall-service|serve|status|doctor|event|sessions|inventory|version")
+	// arguments after the command. pairings validates its own (--json --phone P).
+	if len(args) < 1 || (len(args) > 3 && args[0] != "pairings") {
+		return errors.New("usage: " + commandName + " [flags] init|install-service|uninstall-service|serve|status|doctor|event|sessions|inventory|pairings|version")
 	}
 	if args[0] == "debug-hc-capture" {
 		if len(args) < 2 {
@@ -125,10 +151,10 @@ func run() error {
 		return debugHcCapture(os.Stdout, args[1], status)
 	}
 	if len(args) > 2 || (len(args) == 2 && args[0] != "setup-status" && args[0] != "setup-latest" && args[0] != "attach-event" && args[0] != "attach-recent" && args[0] != "resolve-event") {
-		// check-update is the one command with its own arguments (--min-sequence N);
-		// it validates them itself.
-		if !(len(args) > 0 && args[0] == "check-update") {
-			return errors.New("usage: " + commandName + " [flags] init|install-service|uninstall-service|serve|status|doctor|event|sessions|inventory|version")
+		// check-update (--min-sequence N) and pairings (--retire <hostId>) take
+		// their own arguments and validate them.
+		if !(len(args) > 0 && (args[0] == "check-update" || args[0] == "pairings")) {
+			return errors.New("usage: " + commandName + " [flags] init|install-service|uninstall-service|serve|status|doctor|event|sessions|inventory|pairings|version")
 		}
 	}
 	if args[0] == "version" {
@@ -154,6 +180,7 @@ func run() error {
 		if err = m.Uninstall("codex"); err != nil {
 			return err
 		}
+		removeCodexLauncher(*dir)
 		// Keep the removal: an automatic refresh must not add the agent back.
 		return recordAgentUninstall(m, "codex")
 	}
@@ -168,10 +195,44 @@ func run() error {
 		return e
 	}
 	if err = prepareDir(*dir); err != nil {
-		return errors.New(unsafeStateDirectory)
+		return stateDirectoryError(err)
 	}
 	if args[0] == "task-event" {
 		return explicitTaskEvent(*dir, os.Stdin)
+	}
+	if args[0] == "pairings" {
+		mode, in, _, e := parsePairingsArgs(args[1:], os.Stdin)
+		if mode != pairingsText {
+			if e != nil {
+				return printPairings(mode, pairingsAnswer{}, e, os.Stdout)
+			}
+			// The JSON forms go through the running service: a retire then
+			// happens under its delivery lock and its trace records it.
+			a, e, ok := pairingsViaService(*dir, in)
+			if ok && !(e != nil && e.Error() == "service_outdated" && len(in.RetireProfiles) == 0) {
+				return printPairings(mode, a, e, os.Stdout)
+			}
+			// No service, or an outdated one and only the list asked: this
+			// process reads it. A retire beside a running service never.
+		}
+		// The daemon may be running: the queue is only read for each pairing's
+		// last result (and a hand retire drops its pending events).
+		var q *queue
+		if p := filepath.Join(*dir, "state.db"); privatePath(p, false) == nil {
+			if opened, e := openQueue(p); e == nil {
+				defer opened.db.Close()
+				q = opened
+			}
+		}
+		if mode != pairingsText {
+			// No service: this process retires and writes the trace itself.
+			if q != nil && len(in.RetireProfiles) > 0 {
+				q.trace = openTraceStore(*dir)
+				defer q.trace.close()
+			}
+			return pairingsLocal(*creds, q, mode, in, os.Stdout)
+		}
+		return pairingsCLI(*creds, q, args[1:], os.Stdout)
 	}
 	if args[0] == "check-update" {
 		min, e := checkUpdateMinSequence(args[1:], *minSequence)
@@ -222,7 +283,8 @@ func run() error {
 		return uninstallRequested(*dir)
 	}
 	if args[0] == "supervise" {
-		return supervise(*dir, *creds)
+		flushStateDirRepairs(*dir)
+		return superviseWorker(*dir, *creds)
 	}
 	if args[0] == "serve" {
 		detachOwnConsole()
@@ -247,7 +309,7 @@ func run() error {
 		endpoint = "/v1/events"
 		method = "POST"
 		body = io.LimitReader(os.Stdin, 4097)
-	} else if args[0] == "focus-event" || args[0] == "workspace" || args[0] == "pair" || args[0] == "setup" || args[0] == "pairing-status" || args[0] == "reset-profile" || args[0] == "presence" || args[0] == "hc-presence" {
+	} else if args[0] == "focus-event" || args[0] == "workspace" || args[0] == "pair" || args[0] == "setup" || args[0] == "pairing-status" || args[0] == "reset-profile" || args[0] == "presence" || args[0] == "hc-presence" || args[0] == "rex-presence" {
 		endpoint = "/v1/" + args[0]
 		method = "POST"
 		body = io.LimitReader(os.Stdin, 12289)
@@ -299,6 +361,17 @@ func serve(ctx context.Context, dir string, send sender, credentialDirs ...strin
 		return safeDBError(err)
 	}
 	defer q.db.Close()
+	// The event trace ring (trace.go): written by its own goroutine, never on
+	// the answer's critical path, and never a reason to stop the service.
+	q.trace = openTraceStore(dir)
+	defer q.trace.close()
+	defer traceStateDirRepairs(q.trace)()
+	// Waiting markers belong to the tracker of the run that wrote them.
+	clearWaiting(dir)
+	if len(credentialDirs) > 0 {
+		// A pairing the relay keeps answering 401 for is retired (F1b).
+		q.retire = notifier.Manager{Directory: credentialDirs[0]}.Retire
+	}
 	if err = q.initJobs(); err != nil {
 		return safeDBError(err)
 	}
@@ -312,6 +385,7 @@ func serve(ctx context.Context, dir string, send sender, credentialDirs ...strin
 		}
 		jobDone = make(chan error, 1)
 		go func(ch chan error) { ch <- jobsWorker(jobCtx, q, notifier.Manager{Directory: credentialDirs[0]}, exe) }(jobDone)
+		startUpdateScheduler(ctx, dir, credentialDirs[0], exe, q.trace)
 		go func() {
 			// Joining agents detected after setup is maintenance, never work for
 			// the event handler: the start only adds what is missing and never
@@ -357,67 +431,21 @@ func serve(ctx context.Context, dir string, send sender, credentialDirs ...strin
 	if len(credentialDirs) > 0 {
 		manager := notifier.Manager{Directory: credentialDirs[0]}
 		registerSetup(mux, q, manager, wakeInventory)
-		mux.HandleFunc("POST /v1/agent-events", func(w http.ResponseWriter, r *http.Request) {
-			r.Body = http.MaxBytesReader(w, r.Body, 4096)
-			d := json.NewDecoder(r.Body)
-			d.DisallowUnknownFields()
-			var e agentEvent
-			if d.Decode(&e) != nil || d.Decode(new(any)) != io.EOF {
-				http.Error(w, "invalid_event", 400)
-				return
-			}
-			// Route facts are optional join data: drop the ones that are malformed
-			// instead of refusing the notification they travel with.
-			e.cleanRoute()
-			if !e.valid() {
-				http.Error(w, "invalid_event", 400)
-				return
-			}
-			// Any agent event may change the inventory — including a session
-			// start or stop that never notifies. The signal is non-blocking: the
-			// rebuild happens in the publisher's goroutine, three seconds later.
-			wakeInventory()
-			dec := turns.decide(e, loadSettings(dir), time.Now())
-			if dec.Status == "" {
-				json.NewEncoder(w).Encode(map[string]any{"queued": false, "reason": dec.Reason})
-				return
-			}
-			// hc always; a tmux pane for questions, so tapping the notification
-			// attaches to Codex's own pane and the phone can answer there.
-			question := dec.Details != nil && dec.Details.Category == "question"
-			if e.Source != nil && (e.Source.HcAddress != "" || e.Source.HcSocket != "" || (question && e.Source.Tmux != "" && e.Source.Pane != "")) {
-				c := captureContext(r.Context(), e.Source, dec.ID, dir)
-				if c != nil {
-					c.Preview = cleanText(e.Title, 700)
-					if question && dec.Details.Body != "" {
-						c.Preview = cleanText(dec.Details.Title+"\n"+dec.Details.Body, 700)
-					}
-					if err := q.saveContext(c, time.Now().Unix()); err != nil {
-						http.Error(w, "context_storage_unavailable", 503)
-						return
-					}
+		registerPairings(mux, q, manager, wakeInventory)
+		events := agentEventsHandler{
+			dir: dir, q: q, turns: turns, profiles: manager.Profiles, now: agentEventsNow,
+			wakeInventory: wakeInventory,
+			// agy's permission prompts: its open tool steps (agy_steps.go).
+			steps: newAgyStepWatcher(ctx),
+			wake: func() {
+				select {
+				case wake <- struct{}{}:
+				default:
 				}
-			}
-			payload, _ := json.Marshal(dec.Details)
-			q.profileMu.Lock()
-			defer q.profileMu.Unlock()
-			profiles, err := manager.Profiles()
-			if err != nil {
-				http.Error(w, "pairings_unavailable", 503)
-				return
-			}
-			for _, profile := range profiles {
-				if _, err = q.enqueueWith(Event{profile, dec.ID, dec.Status}, string(payload), time.Now().Unix()); err != nil {
-					http.Error(w, enqueueErrorCode(err), 409)
-					return
-				}
-			}
-			select {
-			case wake <- struct{}{}:
-			default:
-			}
-			json.NewEncoder(w).Encode(map[string]any{"queued": true, "destinations": len(profiles), "visibility": dec.Details.Visibility})
-		})
+			},
+		}
+		go events.watchRexStatus(ctx)
+		mux.HandleFunc("POST /v1/agent-events", events.ServeHTTP)
 		mux.HandleFunc("POST /v1/notify", func(w http.ResponseWriter, r *http.Request) {
 			r.Body = http.MaxBytesReader(w, r.Body, 4096)
 			d := json.NewDecoder(r.Body)
@@ -441,7 +469,7 @@ func serve(ctx context.Context, dir string, send sender, credentialDirs ...strin
 				return
 			}
 			for _, profile := range profiles {
-				if _, err = q.enqueueWith(Event{profile, n.EventID, status}, string(payload), time.Now().Unix()); err != nil {
+				if _, err = q.enqueueAt(Event{profile, n.EventID, status}, string(payload), time.Now()); err != nil {
 					http.Error(w, enqueueErrorCode(err), 409)
 					return
 				}
@@ -517,7 +545,7 @@ func serve(ctx context.Context, dir string, send sender, credentialDirs ...strin
 			http.Error(w, "storage_unavailable", 503)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{"schema": 1, "version": version, "service": "running", "recent": entries, "deliveryVerified": false, "codexBackend": diagnoseCodex()})
+		json.NewEncoder(w).Encode(map[string]any{"schema": 1, "version": version, "service": "running", "recent": entries, "deliveryVerified": false, "codexBackend": diagnoseCodex(), "traceFailures": q.trace.failed()})
 	})
 	mux.HandleFunc("GET /v1/status", func(w http.ResponseWriter, r *http.Request) {
 		counts, err := q.counts()
@@ -538,7 +566,7 @@ func serve(ctx context.Context, dir string, send sender, credentialDirs ...strin
 				agents = records
 			}
 		}
-		json.NewEncoder(w).Encode(map[string]any{"schema": 1, "version": version, "releaseSequence": sequence(), "apiVersion": 2, "setupJobs": len(credentialDirs) > 0, "service": "running", "queue": counts, "deliveryVerified": false, "executable": exe, "credentialsDirectory": creds, "update": updateProgress(dir), "agents": agents})
+		json.NewEncoder(w).Encode(map[string]any{"schema": 1, "version": version, "releaseSequence": sequence(), "apiVersion": 2, "setupJobs": len(credentialDirs) > 0, "service": "running", "queue": counts, "deliveryVerified": false, "executable": exe, "credentialsDirectory": creds, "update": updateProgress(dir), "updatesConfigured": updatesConfigured(dir), "agents": agents, "trace": q.trace.status()})
 	})
 	mux.HandleFunc("POST /v1/events", func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
@@ -623,36 +651,10 @@ func worker(ctx context.Context, q *queue, send sender, wake <-chan struct{}) er
 			if err = q.finish(i, now, result{Code: "attempts_exhausted"}); err != nil {
 				return safeDBError(err)
 			}
+			q.traceDelivery(i, result{Code: "attempts_exhausted"}, time.Now())
 			continue
 		}
-		if err = q.reserve(i, now); err != nil {
-			return safeDBError(err)
-		}
-		call, cancel := context.WithTimeout(ctx, 5*time.Second)
-		q.profileMu.Lock()
-		var exists int
-		checkErr := q.db.QueryRow("SELECT count(*) FROM outbox WHERE profile=? AND event_id=?", i.Profile, i.ID).Scan(&exists)
-		r := result{Code: "pairing_reset"}
-		if checkErr == nil && exists > 0 {
-			c := q.contextForEvent(i.ID)
-			if c != nil {
-				call = context.WithValue(call, taskContextKey{}, c.taskContext)
-			}
-			if i.Payload != "" {
-				call = context.WithValue(call, agentDetailsKey{}, json.RawMessage(i.Payload))
-			}
-			if c != nil && q.activelyViewing(call, i.Profile, c) {
-				r = result{Code: "actively_viewing"}
-			} else {
-				r = send(call, i.Event)
-			}
-		}
-		q.profileMu.Unlock()
-		cancel()
-		if r.Retry && r.After <= 0 {
-			r.After = time.Duration(1<<min(i.Attempts+1, 10))*time.Second + time.Duration(rand.Intn(1000))*time.Millisecond
-		}
-		if err = q.finish(i, time.Now().Unix(), r); err != nil {
+		if err = q.attempt(ctx, i, send, time.Now()); err != nil {
 			return safeDBError(err)
 		}
 		// Bound throughput, including a backlog of permanently invalid credentials.

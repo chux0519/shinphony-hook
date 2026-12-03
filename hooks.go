@@ -126,32 +126,47 @@ func hookCLI(kind string, args []string) {
 			return
 		}
 	}
+	labCapture(kind, args, raw)
+	if kind == "claude-hook-all" && bytes.Contains(raw, []byte(`"PostToolUse"`)) {
+		// Every tool's PostToolUse comes here: only one that ends a wait the
+		// daemon marked goes on (agent_waiting.go). One stat, no IPC.
+		if exe, err := os.Executable(); err == nil && skipToolHook("claude", filepath.Dir(exe), raw) {
+			return
+		}
+	}
 	if kind == "codex-hook-all" {
 		var h struct {
 			Event string `json:"hook_event_name"`
 		}
-		if json.Unmarshal(raw, &h) == nil && h.Event == "PostToolUse" {
+		if json.Unmarshal(raw, &h) == nil && (h.Event == "PreToolUse" || h.Event == "PostToolUse") {
 			exe, err := os.Executable()
 			if err != nil {
 				return
 			}
-			if _, ok := managedBinaryDigest(exe); !ok {
+			p, _, _, intent := taskIntentCandidate(raw)
+			if !intent {
+				// Every tool's PostToolUse comes here: only one of a session
+				// the daemon marked waiting goes on (agent_waiting.go). One
+				// stat, no IPC.
+				if skipToolHook("codex", filepath.Dir(exe), raw) {
+					return
+				}
+			} else {
+				if _, ok := managedBinaryDigest(exe); !ok {
+					return
+				}
+				if _, _, ok := parseTaskIntentHook(raw, exe); !ok {
+					feedback = taskIntentFeedback(p, "not accepted (run task-intent alone in a separate shell tool call)")
+					return
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				owner := codexOwner(ctx, os.Getppid())
+				feedback = forwardTaskIntent(ctx, raw, exe, owner, agentGetenv(ctx, owner, os.Getenv), discoverTaskPane, func(e hookEvent) (hookAcceptance, error) {
+					return postHookResult(ctx, filepath.Dir(exe), e)
+				})
 				return
 			}
-			// Ignore unrelated tools before process discovery or any IPC.
-			if p, _, _, candidate := taskIntentCandidate(raw); !candidate {
-				return
-			} else if _, _, ok := parseTaskIntentHook(raw, exe); !ok {
-				feedback = taskIntentFeedback(p, "not accepted (run task-intent alone in a separate shell tool call)")
-				return
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			owner := codexOwner(ctx, os.Getppid())
-			feedback = forwardTaskIntent(ctx, raw, exe, owner, agentGetenv(ctx, owner, os.Getenv), discoverTaskPane, func(e hookEvent) (hookAcceptance, error) {
-				return postHookResult(ctx, filepath.Dir(exe), e)
-			})
-			return
 		}
 	}
 	var agentEv agentEvent
@@ -235,7 +250,8 @@ func agyNeutralOutput(args []string) (string, []byte) {
 }
 
 func forwardComputerUse(original []string, payload string) {
-	if !notifier.ComputerUseCommand(original) {
+	original = notifier.ResolveComputerUse(original)
+	if original == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -247,10 +263,16 @@ func forwardComputerUse(original []string, payload string) {
 	_ = cmd.Run()
 }
 
+// terminalEnvKeys locate an agent's terminal. Codex starts hook processes
+// with an empty environment and replays only what shell_environment_policy
+// allows ("core" drops them), so the hook reads them from the agent itself.
+var terminalEnvKeys = map[string]bool{"HC_TERMINAL_ID": true, "HC_TERMINAL_SOCKET": true, "HC_SESSION": true,
+	"TMUX": true, "TMUX_PANE": true, "CODEX_HOME": true, "REX_BLOCK": true}
+
 // agentGetenv prefers the hook's own environment; when it carries no terminal
 // identity (Codex's "core" environment policy), the agent process's is used.
 func agentGetenv(ctx context.Context, pid int, getenv func(string) string) func(string) string {
-	if getenv("HC_TERMINAL_ID") != "" || getenv("TMUX_PANE") != "" {
+	if getenv("HC_TERMINAL_ID") != "" || getenv("TMUX_PANE") != "" || getenv("REX_BLOCK") != "" {
 		return getenv
 	}
 	agent := processEnv(ctx, pid)

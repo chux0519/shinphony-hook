@@ -20,10 +20,10 @@ func (m Manager) ValidateReset(profile, lane, host string) error {
 		return nil
 	}
 	c, err := s.load(profile)
-	if err != nil || c.Lane != lane || c.Host != host {
-		return errConfig
+	if errors.Is(err, errConfig) || err == nil && (c.Lane != lane || c.Host != host) {
+		return ErrPairingMismatch
 	}
-	return nil
+	return err
 }
 
 // Only called after the owner has revoked this destination at the relay.
@@ -146,35 +146,49 @@ func (m Manager) Pair(profile, lane, host, code string) error {
 // A nil key keeps the plain path, as an older App does; `lines` asks for the
 // Live Activity to keep today's plaintext lines.
 func (m Manager) PairE2E(profile, lane, host, code string, key *E2EKey, lines bool) error {
-	if key != nil && !key.valid() {
+	return m.PairInput(profile, lane, host, code, PairingSettings{E2E: key, LiveActivityLines: &lines})
+}
+
+// PairInput pairs with the optional part of the pairing input: the phone's
+// key, the Live Activity choice and the phone tag. RemoveE2E means nothing
+// for a new pairing.
+func (m Manager) PairInput(profile, lane, host, code string, s PairingSettings) error {
+	if s.E2E != nil && !s.E2E.valid() {
 		return errConfig
 	}
+	if s.Phone != "" && !ValidPhone(s.Phone) {
+		return errConfig
+	}
+	lines := s.LiveActivityLines != nil && *s.LiveActivityLines
 	r := newRelay()
 	if m.Transport != nil {
 		r.client.Transport = m.Transport
 	}
-	return (store{m.Directory}).pair(profile, lane, host, strings.TrimSpace(code), key, lines, r)
+	return (store{m.Directory}).pair(profile, lane, host, strings.TrimSpace(code), s.E2E, lines, s.Phone, r)
 }
 
 // PairingSettings is the optional part of the pairing input. Everything in it
 // applies to an existing pairing as an update: `e2e` sets or rotates the phone's
 // key, `E2E: null` removes it (back to plaintext), and `liveActivityLines`
-// changes the Live Activity choice. A zero value changes nothing.
+// changes the Live Activity choice. `Phone` tags a pairing that has no tag
+// yet; a tagged pairing keeps its tag (a different one is never stored). A
+// zero value changes nothing.
 type PairingSettings struct {
 	E2E               *E2EKey
 	RemoveE2E         bool
 	LiveActivityLines *bool
+	Phone             string
 }
 
 func (s PairingSettings) Empty() bool {
-	return s.E2E == nil && !s.RemoveE2E && s.LiveActivityLines == nil
+	return s.E2E == nil && !s.RemoveE2E && s.LiveActivityLines == nil && s.Phone == ""
 }
 
 // UpdatePairing changes an existing pairing's notification settings without a
 // new pairing code. The pairing itself (host, token, lane) is never changed:
 // a mismatch is an error, not a re-pointing.
 func (m Manager) UpdatePairing(profile, lane, host string, s PairingSettings) error {
-	if s.Empty() || (s.E2E != nil && (!s.E2E.valid() || s.RemoveE2E)) {
+	if s.Empty() || (s.E2E != nil && (!s.E2E.valid() || s.RemoveE2E)) || (s.Phone != "" && !ValidPhone(s.Phone)) {
 		return errConfig
 	}
 	if !identifier.MatchString(profile) || !identifier.MatchString(host) {
@@ -196,8 +210,18 @@ func (m Manager) UpdatePairing(profile, lane, host string, s PairingSettings) er
 		if s.LiveActivityLines != nil {
 			c.LiveActivityLines = *s.LiveActivityLines
 		}
+		if c.Phone == "" {
+			c.Phone = s.Phone
+		}
 		return nil
 	})
+}
+
+// PhoneTag is the pairing's stored phone tag ("" for none). Never printed:
+// callers only compare it.
+func (m Manager) PhoneTag(profile string) (string, error) {
+	c, err := (store{m.Directory}).load(profile)
+	return c.Phone, err
 }
 
 // SetLiveActivityLines changes the Live Activity choice of an existing pairing
@@ -255,7 +279,11 @@ func (m Manager) Configure(agent, exe string, apply bool) error {
 		if err = s.configureCodex(codexConfigPath(home), exe, apply); err != nil {
 			return err
 		}
-		return s.configureCodexHooks(codexHooksPath(home), exe, apply)
+		hookExe, err := CodexHookExecutable(exe, apply)
+		if err != nil {
+			return err
+		}
+		return s.configureCodexHooks(codexHooksPath(home), hookExe, apply)
 	case "claude":
 		return s.configureAgentWith(agent, claudeConfigPath(home), exe, apply, proposedClaude, stripClaude)
 	case "dsh":
@@ -274,8 +302,19 @@ func (m Manager) ConfigureCodexLifecycle(exe string, apply bool) error {
 	if err != nil {
 		return errConfig
 	}
-	return (store{m.Directory}).configureCodexHooks(codexHooksPath(home), exe, apply)
+	hookExe, err := CodexHookExecutable(exe, apply)
+	if err != nil {
+		return err
+	}
+	return (store{m.Directory}).configureCodexHooks(codexHooksPath(home), hookExe, apply)
 }
+
+// CodexHookExecutable is the path Codex's hooks run for the managed binary
+// exe. Codex trusts each hook by a hash of its command (and matcher), not of
+// the file it names, so a path that stays the same across Hook updates keeps
+// that trust: the Hook sets this to its launcher (codex_launcher.go). apply
+// false must not write anything. The default is exe itself.
+var CodexHookExecutable = func(exe string, apply bool) (string, error) { return exe, nil }
 
 func (m Manager) Uninstall(agent string) error {
 	switch agent {

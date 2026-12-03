@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -96,10 +97,10 @@ func TestPairInputAndExistingProfile(t *testing.T) {
 		}
 		json.NewEncoder(w).Encode(map[string]string{"hostToken": strings.Repeat("A", 43), "hostId": "host-one"})
 	})
-	if e := s.pair("phone", "production", "host-one", strings.Repeat("B", 43), nil, false, r); e != nil {
+	if e := s.pair("phone", "production", "host-one", strings.Repeat("B", 43), nil, false, "", r); e != nil {
 		t.Fatal(e)
 	}
-	if e := s.pair("phone", "production", "host-one", strings.Repeat("B", 43), nil, false, r); e == nil {
+	if e := s.pair("phone", "production", "host-one", strings.Repeat("B", 43), nil, false, "", r); e == nil {
 		t.Fatal("overwrote profile")
 	}
 	if calls.Load() != 1 {
@@ -109,6 +110,46 @@ func TestPairInputAndExistingProfile(t *testing.T) {
 		t.Fatal("marker not cleaned")
 	}
 }
+func TestPairThatNeverReachedTheRelayIsNotAReconciliation(t *testing.T) {
+	s := fixtureStore(t)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := "http://" + listener.Addr().String()
+	listener.Close()
+	unreachable := relay{closed, &http.Client{Timeout: time.Second}}
+	if e := s.pair("phone", "production", "host-one", strings.Repeat("B", 43), nil, false, "", unreachable); e == nil || e.Error() != "network_unavailable" {
+		t.Fatalf("a refused connection is a network failure: %v", e)
+	}
+	var calls atomic.Int32
+	r := fixtureRelay(t, func(w http.ResponseWriter, q *http.Request) {
+		calls.Add(1)
+		json.NewEncoder(w).Encode(map[string]string{"hostToken": strings.Repeat("A", 43), "hostId": "host-one"})
+	})
+	if e := s.pair("phone", "production", "host-one", strings.Repeat("C", 43), nil, false, "", r); e != nil {
+		t.Fatalf("the next setup pairs without a reset when nothing reached the relay: %v", e)
+	}
+	if calls.Load() != 1 {
+		t.Fatal("expected one exchange")
+	}
+}
+
+func TestPairWhoseRequestReachedTheRelayStillNeedsReconciliation(t *testing.T) {
+	s := fixtureStore(t)
+	r := fixtureRelay(t, func(w http.ResponseWriter, q *http.Request) {
+		hj, _ := w.(http.Hijacker)
+		conn, _, _ := hj.Hijack()
+		conn.Close()
+	})
+	if e := s.pair("phone", "production", "host-one", strings.Repeat("B", 43), nil, false, "", r); e == nil {
+		t.Fatal("a lost response is not success")
+	}
+	if e := s.pair("phone", "production", "host-one", strings.Repeat("C", 43), nil, false, "", r); e == nil || e.Error() != "pairing_needs_reconciliation" {
+		t.Fatalf("a request the relay may have consumed keeps its marker: %v", e)
+	}
+}
+
 func TestPairAmbiguousResultNeverRetries(t *testing.T) {
 	for _, body := range []string{`not json`, `{"hostToken":"bad","hostId":"host-one"}`, `{"hostToken":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","hostId":"wrong-host"}`} {
 		t.Run(body, func(t *testing.T) {
@@ -116,7 +157,7 @@ func TestPairAmbiguousResultNeverRetries(t *testing.T) {
 			var calls atomic.Int32
 			r := fixtureRelay(t, func(w http.ResponseWriter, q *http.Request) { calls.Add(1); io.WriteString(w, body) })
 			for i := 0; i < 2; i++ {
-				if e := s.pair("phone", "production", "host-one", strings.Repeat("B", 43), nil, false, r); e == nil {
+				if e := s.pair("phone", "production", "host-one", strings.Repeat("B", 43), nil, false, "", r); e == nil {
 					t.Fatal("accepted bad pairing")
 				}
 			}

@@ -1,0 +1,195 @@
+{
+  "schema": 1,
+  "agent": "agy",
+  "scenario": "subagent",
+  "recorded": "2026-11-20",
+  "model": "gemini-3.8-flash-low",
+  "pairing": "private",
+  "faults": {},
+  "terminals": [
+    {
+      "mux": "hc",
+      "address": "t29j",
+      "name": "lab-agy-parent-35790",
+      "parent": "t284",
+      "exit": 0,
+      "row": {
+        "address": "t29j",
+        "name": "lab-agy-parent-35790",
+        "state": "live",
+        "reason": null,
+        "created_ms": 1795182035794,
+        "status_ms": 0,
+        "pid": 0,
+        "cwd": "<repo>",
+        "parent": "t284",
+        "labels": {
+          "where": "Shinphony / 1"
+        },
+        "status": null,
+        "foreground": null
+      }
+    },
+    {
+      "mux": "hc",
+      "address": "t29k",
+      "name": "lab-agy-child-39825",
+      "parent": "t29j",
+      "exit": 0,
+      "row": {
+        "address": "t29k",
+        "name": "lab-agy-child-39825",
+        "state": "live",
+        "reason": null,
+        "created_ms": 1795182039839,
+        "status_ms": 0,
+        "pid": 0,
+        "cwd": "<repo>/lib",
+        "parent": "t29j",
+        "labels": {
+          "where": "Shinphony / 1"
+        },
+        "status": null,
+        "foreground": null
+      }
+    }
+  ],
+  "outcome": {
+    "checks": [
+      {
+        "name": "agent ran (11 hook payloads)",
+        "result": "PASS"
+      },
+      {
+        "name": "every input decided or has a reason (11 inputs, skipped: already_running×1 background_running×1 stale_invocation×1 tool_closed×1 tool_open×1)",
+        "result": "PASS"
+      },
+      {
+        "name": "the relay accepted every push (6 sent)",
+        "result": "PASS"
+      },
+      {
+        "name": "scenario pushes: session_started task_started session_started task_started task_comple…",
+        "result": "PASS"
+      },
+      {
+        "name": "one row per session (2 sessions, 2 panes)",
+        "result": "PASS"
+      },
+      {
+        "name": "D11: every push has a route (6 pushes)",
+        "result": "PASS"
+      },
+      {
+        "name": "one pane per session",
+        "result": "PASS"
+      },
+      {
+        "name": "pushes match the model (input, host, category, route)",
+        "result": "PASS"
+      },
+      {
+        "name": "taps open the pane (notification, Live Activity, row; early and late)",
+        "result": "PASS"
+      },
+      {
+        "name": "lifecycle events never take the Live Activity",
+        "result": "PASS"
+      },
+      {
+        "name": "no pairing retired",
+        "result": "PASS"
+      },
+      {
+        "name": "the pane is named",
+        "result": "PASS"
+      },
+      {
+        "name": "the phone knows the host and opens every push (6 alerts, 4 Live Activity updates)",
+        "result": "PASS"
+      },
+      {
+        "name": "the real agent configs and Hook are untouched",
+        "result": "PASS"
+      },
+      {
+        "name": "the Hook's reader leaves agy's db and -wal byte-identical",
+        "result": "PASS",
+        "detail": "2 db(s); the -shm is SQLite's shared index, where readers take read marks"
+      }
+    ],
+    "pushes": [
+      "session_started",
+      "task_started",
+      "session_started",
+      "task_started",
+      "task_complete",
+      "task_complete"
+    ]
+  },
+  "agySteps": [
+    {
+      "offsetMs": -49,
+      "conversation": "0ad189f3-7430-4547-960e-6b74dde57dfa",
+      "step": 0,
+      "type": 14,
+      "status": 3
+    },
+    {
+      "offsetMs": 2451,
+      "conversation": "0ad189f3-7430-4547-960e-6b74dde57dfa",
+      "step": 1,
+      "type": 15,
+      "status": 3
+    },
+    {
+      "offsetMs": 2451,
+      "conversation": "0ad189f3-7430-4547-960e-6b74dde57dfa",
+      "step": 2,
+      "type": 132,
+      "status": 2
+    },
+    {
+      "offsetMs": 4224,
+      "conversation": "cfe0b3d6-d5a5-4c52-b492-5b77952cb82b",
+      "step": 0,
+      "type": 14,
+      "status": 3
+    },
+    {
+      "offsetMs": 6438,
+      "conversation": "cfe0b3d6-d5a5-4c52-b492-5b77952cb82b",
+      "step": 1,
+      "type": 15,
+      "status": 3
+    },
+    {
+      "offsetMs": 14587,
+      "conversation": "0ad189f3-7430-4547-960e-6b74dde57dfa",
+      "step": 3,
+      "type": 15,
+      "status": 3
+    },
+    {
+      "offsetMs": 27614,
+      "conversation": "0ad189f3-7430-4547-960e-6b74dde57dfa",
+      "step": 2,
+      "type": 132,
+      "status": 3
+    },
+    {
+      "offsetMs": 27614,
+      "conversation": "0ad189f3-7430-4547-960e-6b74dde57dfa",
+      "step": 4,
+      "type": 101,
+      "status": 3
+    },
+    {
+      "offsetMs": 30226,
+      "conversation": "0ad189f3-7430-4547-960e-6b74dde57dfa",
+      "step": 5,
+      "type": 15,
+      "status": 3
+    }
+  ]
+}

@@ -200,6 +200,14 @@ func TestInventoryClaudeEventLandsOnItsPane(t *testing.T) {
 		if c.Title == "tests" && c.Message != "Allow Bash?" {
 			t.Fatalf("message %q", c.Message)
 		}
+		// The hook row names its session: agent + raw thread, from which the App
+		// derives the key a push carries as details.session.
+		if c.Title == "tests" && (c.Route.Agent != "claude" || c.Route.Thread != "c1" || sessionKey(c.Route.Agent, c.Route.Thread) != e.Session) {
+			t.Fatalf("hook row route: %+v", c.Route)
+		}
+		if c.Title == "editor" && c.Route.Thread != "" {
+			t.Fatalf("a row no hook describes names a thread: %+v", c.Route)
+		}
 	}
 }
 

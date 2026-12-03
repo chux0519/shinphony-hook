@@ -5,13 +5,15 @@ import { createSshPairingTable, handleSshPairing } from './ssh-pairing.mjs';
 import { notificationRequest, providerToken } from './apns-core.mjs';
 import { taskContext } from './task-context.mjs';
 import { agentDetails, detailFields, e2ePayload } from './agent-event.mjs';
-import { createActivityTable, handleActivity, liveActivityRequest, startActivityRequest, maybeAutoStart, recordSession, aggregate, RUNNING_TTL } from './live-activity.mjs';
+import { AT_SKEW_MS, createActivityTable, handleActivity, liveActivityRequest, startActivityRequest, maybeAutoStart, recordSession, showOnActivity, aggregate, RUNNING_TTL } from './live-activity.mjs';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const secret = () => randomBytes(32).toString('base64url');
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
 const validToken = value => typeof value === 'string' && /^[a-f0-9]{64,512}$/i.test(value) && value.length % 2 === 0;
-const fail = (status, code) => { throw Object.assign(new Error(code), { status, code }); };
+// `reason` is optional and only names the field that failed (trace-v1.md); a
+// client that predates it reads `error` alone.
+const fail = (status, code, reason) => { throw Object.assign(new Error(code), { status, code, ...(reason ? { reason } : {}) }); };
 // A sealed inventory blob: shape only, never opened. Same envelope the Hook
 // produces for private notifications (X25519 + ChaCha20-Poly1305, base64url).
 const inventoryBlobLimit = 24576;
@@ -22,19 +24,22 @@ const validEnvelope = value => !!value && typeof value === 'object' && !Array.is
   typeof value.ct === 'string' && /^[A-Za-z0-9_-]+$/.test(value.ct);
 const validHostRef = value => typeof value === 'string' && /^[A-Za-z0-9_-]{22}$/.test(value);
 function fields(body, names) {
-  if (!body || typeof body !== 'object' || Array.isArray(body) ||
-      Object.keys(body).some(key => !names.includes(key))) fail(400, 'invalid_fields');
+  if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'invalid_fields');
+  const unknown = Object.keys(body).find(key => !names.includes(key));
+  if (unknown !== undefined) fail(400, 'invalid_fields', /^[A-Za-z0-9_]{1,40}$/.test(unknown) ? `fields.${unknown}` : undefined);
 }
 
 export class Relay {
   // `db`: { exec(sql), prepare(sql) -> { get, all, run }, transaction(fn), close() }.
   // Node uses node:sqlite (relay.mjs); the Cloudflare Worker uses a Durable
   // Object's SQLite (worker/). Schema and logic are shared.
-  constructor({ db, now = Date.now, deliver, environment = 'sandbox' }) {
+  // `log(event, fields)`: optional; reason codes only (auto-start decisions).
+  constructor({ db, now = Date.now, deliver, environment = 'sandbox', log }) {
     if (!['sandbox', 'production'].includes(environment)) throw new Error('Invalid environment');
     if (!db) throw new Error('Database adapter required');
     this.now = now;
     this.deliver = deliver;
+    this.log = log;
     this.environment = environment;
     this.db = db;
     this.db.exec(`CREATE TABLE IF NOT EXISTS invites (key TEXT PRIMARY KEY, expires INTEGER);
@@ -229,18 +234,21 @@ export class Relay {
       return { ok: true };
     }
     if (path === '/v1/events' && method === 'POST') {
-      fields(body, ['eventId', 'status', 'context', 'e2e', 'routeE2E', 'hostRef', 'silent', 'liveLines', ...detailFields]);
+      fields(body, ['eventId', 'status', 'context', 'e2e', 'routeE2E', 'hostRef', 'silent', 'liveLines', 'at', ...detailFields]);
+      // `at`: the event's own time (ms), optional (old Hooks send none). A time
+      // ahead of the relay's clock counts as now + AT_SKEW_MS.
+      if (body.at !== undefined && (!Number.isSafeInteger(body.at) || body.at <= 0)) fail(400, 'invalid_fields', 'fields.at');
       let context, details, sealed;
-      try { context = taskContext(body.context); } catch { fail(400, 'invalid_context'); }
-      try { details = agentDetails(body); } catch { fail(400, 'invalid_details'); }
-      try { sealed = e2ePayload(body); } catch (error) { fail(400, error.message ?? 'invalid_e2e'); }
-      if (context && context.route !== body.eventId) fail(400, 'invalid_context');
+      try { context = taskContext(body.context); } catch (error) { fail(400, 'invalid_context', error.field); }
+      try { details = agentDetails(body); } catch (error) { fail(400, 'invalid_details', error.field); }
+      try { sealed = e2ePayload(body); } catch (error) { fail(400, error.message ?? 'invalid_e2e', error.field); }
+      if (context && context.route !== body.eventId) fail(400, 'invalid_context', 'context.route');
       if (!validId(body.eventId) || !['completed', 'failed', 'attention'].includes(body.status)) fail(400, 'invalid_event');
       if (sealed) {
         // A private event: the category and the routing bit are all the relay
         // keeps readable. Plaintext details exist only when the pairing opted in
         // to Live Activity lines, and are used for that activity alone.
-        if (sealed.liveLines && !details) fail(400, 'invalid_details');
+        if (sealed.liveLines && !details) fail(400, 'invalid_details', 'details.category');
         details = { ...(details ?? {}), visibility: sealed.silent ? 'silent' : 'banner' };
       }
       if (typeof auth !== 'string' || auth.length !== 43) fail(401, 'unauthorized');
@@ -263,10 +271,11 @@ export class Relay {
         // One hostRef per pairing, learnt from the events it seals.
         this.run('UPDATE hosts SET host_ref=?, live_lines=? WHERE device=? AND host=?', sealed.hostRef, sealed.liveLines ? 1 : 0, host.device, host.host);
       }
-      this.run('UPDATE live_activities SET latest_event_id=? WHERE device=? AND host=?', body.eventId, host.device, host.host);
-      recordSession(this, host.device, host.host, details, body.status, now);
-      maybeAutoStart(this, host.device, host.host, now);
-      return { accepted: true, duplicate: false };
+      const at = body.at === undefined ? undefined : Math.min(body.at, now + AT_SKEW_MS);
+      const live = showOnActivity(this, host.device, host.host, body.eventId, details, at);
+      recordSession(this, host.device, host.host, details, body.status, now, at);
+      maybeAutoStart(this, host.device, host.host, now, { category: details?.category, status: body.status });
+      return { accepted: true, duplicate: false, ...(live ? { live } : {}) };
     }
     fail(404, 'not_found');
   }

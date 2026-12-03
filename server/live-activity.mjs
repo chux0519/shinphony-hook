@@ -20,7 +20,8 @@ export function createActivityTable(relay) {
   // Push-to-start (iOS 17.2+): one start token per device; auto-start is opt-in per host.
   for (const [table, name, type] of [['devices', 'start_token', 'TEXT'], ['devices', 'activity_prefix', 'TEXT'],
     ['hosts', 'auto_activity', 'INTEGER'], ['hosts', 'host_name', 'TEXT'], ['hosts', 'last_auto_start', 'INTEGER'],
-    ['hosts', 'host_ref', 'TEXT'], ['hosts', 'live_lines', 'INTEGER']]) {
+    ['hosts', 'host_ref', 'TEXT'], ['hosts', 'live_lines', 'INTEGER'], ['live_activities', 'shown_session', 'TEXT'],
+    ['live_activities', 'shown_at', 'INTEGER'], ['session_states', 'at', 'INTEGER']]) {
     if (!relay.db.columns(table).includes(name)) relay.db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
   }
 }
@@ -29,6 +30,8 @@ export function createActivityTable(relay) {
 export const PENDING_START_TTL = 120000;
 // At most one automatic start per device in this window (Apple budgets start pushes).
 export const AUTO_START_INTERVAL = 5 * 60000;
+// A registered activity's binding lives this long after its last registration.
+export const ACTIVITY_TTL = 8 * 3600000;
 const PENDING = 'pending-';
 const prefixes = ['', '/testflight', '/production'];
 const hostName = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 64 &&
@@ -44,16 +47,73 @@ const sessionState = (category, status) =>
     : category === 'session_started' ? 'idle'
     : category === 'session_ended' ? null : 'done';
 
-export function recordSession(relay, device, host, details, status, now) {
-  if (!details?.session) return;
-  const state = sessionState(details.category, status);
-  if (state === null) {
-    relay.run('DELETE FROM session_states WHERE device=? AND host=? AND session=?', device, host, details.session);
-    return;
+// Which event the followed host's Live Activity shows next (F2,
+// iter-20261119-1830-trace-findings). A turn (anything but a lifecycle event)
+// takes the activity and names its session. A silent session_started or
+// session_ended never replaces the shown session: it updates the activity only
+// when that session is already the shown one. A lifecycle event without a
+// readable session (private pairing without lines) never takes it.
+const lifecycleCategories = ['session_started', 'session_ended'];
+// How far ahead of the relay's clock an event's `at` may claim to be: a host
+// whose clock runs fast cannot hold the Live Activity on its event.
+export const AT_SKEW_MS = 60000;
+
+// The event a host's Live Activity shows. `at` is the event's own time (the
+// Hook sends it; old Hooks do not): an event older than the shown one, which
+// arrived late (a retry), never takes the activity back (lessons rule 2). It
+// answers 'took', 'kept', or 'older_event' when it skipped the activity for
+// that reason, and nothing when no activity follows the host; the notification
+// itself is unaffected.
+export function showOnActivity(relay, device, host, eventId, details, at) {
+  const row = relay.get('SELECT shown_session, shown_at FROM live_activities WHERE device=? AND host=?', device, host);
+  if (!row) return undefined;
+  const lifecycle = lifecycleCategories.includes(details?.category);
+  if (lifecycle && !details.session) return 'kept';
+  if (at !== undefined) {
+    const touches = !lifecycle || row.shown_session === details.session;
+    if (touches && row.shown_at !== null && at < row.shown_at) {
+      relay.log?.('la.older_event', { category: details?.category ?? null });
+      return 'older_event';
+    }
   }
-  relay.run(`INSERT INTO session_states VALUES (?,?,?,?,?,?,?) ON CONFLICT(device,host,session)
-    DO UPDATE SET state=excluded.state, agent=excluded.agent, project=excluded.project, updated=excluded.updated`,
-  device, host, details.session, state, details.agent ?? '', details.project ?? '', now);
+  if (!lifecycle) {
+    relay.run('UPDATE live_activities SET latest_event_id=?, shown_session=?, shown_at=? WHERE device=? AND host=?',
+      eventId, details?.session ?? null, at ?? null, device, host);
+    return 'took';
+  }
+  const changed = relay.run('UPDATE live_activities SET latest_event_id=?, shown_at=? WHERE device=? AND host=? AND shown_session=?',
+    eventId, at ?? null, device, host, details.session).changes;
+  return Number(changed) > 0 ? 'took' : 'kept';
+}
+
+// A session's row (what the Live Activity aggregates). With the event's time
+// `at`, the row follows the session's newest event: an older one that arrives
+// late (a retry) neither rewinds it nor deletes it, and a session_ended
+// leaves an 'ended' row (never aggregated) holding its time, so an older event
+// cannot bring the session back. Without `at` (old Hooks): arrival order, and
+// session_ended deletes the row, as before. Answers 'older_event' on a skip.
+export function recordSession(relay, device, host, details, status, now, at) {
+  if (!details?.session) return undefined;
+  const state = sessionState(details.category, status);
+  if (at === undefined) {
+    if (state === null) {
+      relay.run('DELETE FROM session_states WHERE device=? AND host=? AND session=?', device, host, details.session);
+      return undefined;
+    }
+    relay.run(`INSERT INTO session_states (device,host,session,state,agent,project,updated,at) VALUES (?,?,?,?,?,?,?,NULL)
+      ON CONFLICT(device,host,session) DO UPDATE SET state=excluded.state, agent=excluded.agent, project=excluded.project,
+      updated=excluded.updated, at=NULL`, device, host, details.session, state, details.agent ?? '', details.project ?? '', now);
+    return undefined;
+  }
+  const row = relay.get('SELECT at FROM session_states WHERE device=? AND host=? AND session=?', device, host, details.session);
+  if (row && row.at !== null && at < row.at) {
+    relay.log?.('session.older_event', { category: details.category ?? null });
+    return 'older_event';
+  }
+  relay.run(`INSERT INTO session_states (device,host,session,state,agent,project,updated,at) VALUES (?,?,?,?,?,?,?,?)
+    ON CONFLICT(device,host,session) DO UPDATE SET state=excluded.state, agent=excluded.agent, project=excluded.project,
+    updated=excluded.updated, at=excluded.at`, device, host, details.session, state ?? 'ended', details.agent ?? '', details.project ?? '', now, at);
+  return undefined;
 }
 
 export function aggregate(relay, device, host, now) {
@@ -81,26 +141,63 @@ export function queueActivitySync(relay, device, host, now) {
   relay.run('UPDATE live_activities SET latest_event_id=? WHERE device=? AND host=?', eventId, device, host);
   return eventId;
 }
+// A row that still stands for an activity the phone may show. A registered
+// token counts until APNs rejects it; an unregistered row (a follow before its
+// token arrives, a push-to-start on its way) only for PENDING_START_TTL. After
+// an app update iOS ends the activity, APNs answers 410 and the token is
+// dropped: that row must not keep auto-start away for eight hours (TF 166, LA1).
+// Plain `?` bindings (the Durable Object's SQLite and node:sqlite both take
+// them): each condition returns its SQL and the arguments it binds.
+const unregisteredAlive = now => [`((activity_id LIKE '${PENDING}%' AND expires>?)
+  OR (activity_id NOT LIKE '${PENDING}%' AND expires>?))`, [now, now - PENDING_START_TTL + ACTIVITY_TTL]];
+const showing = (relay, device, now) => {
+  const [alive, args] = unregisteredAlive(now);
+  return !!relay.get(`SELECT 1 FROM live_activities WHERE device=? AND expires>? AND (token IS NOT NULL OR ${alive})`,
+    device, now, ...args);
+};
+
+// Reason codes only (never hosts, devices or tokens): why a start did or did
+// not go out. The Worker writes them to its log (iter-20261117-2330 step 2c).
+const decide = (relay, reason) => { relay.log?.('auto_start', { reason }); return null; };
+const runningCategories = ['task_started', 'tool_running'];
+const attentionCategories = ['approval_required', 'question'];
+
 // A task started (or needs an answer) on an auto host and the device shows no
 // Live Activity: queue a push-to-start. The ticket travels only in the APNs
 // payload's attributes; the relay keeps its hash.
-export function maybeAutoStart(relay, device, host, now) {
+//
+// [trigger] is the event that just arrived ({ category, status }). A private
+// pairing without the lines opt-in sends no session, so the relay has no
+// per-session state for it; its readable category alone may start the
+// activity (LA4). The private activity shows the state and nothing else.
+export function maybeAutoStart(relay, device, host, now, trigger) {
   const row = relay.get(`SELECT h.key, h.host_name, h.last_auto_start, h.host_ref, h.live_lines, d.start_token, d.activity_prefix FROM hosts h
     JOIN devices d ON d.id=h.device WHERE h.device=? AND h.host=? AND h.active=1 AND d.active=1 AND h.auto_activity=1`, device, host);
-  if (!row?.start_token || !hostName(row.host_name)) return null;
-  if (now - (row.last_auto_start ?? 0) < AUTO_START_INTERVAL) return null;
-  if (relay.get('SELECT 1 FROM live_activities WHERE device=? AND expires>?', device, now)) return null;
+  if (!row) return null; // Not an auto host: not a decision worth logging.
+  if (!row.start_token) return decide(relay, 'no_start_token');
+  if (!hostName(row.host_name)) return decide(relay, 'no_host_name');
+  if (now - (row.last_auto_start ?? 0) < AUTO_START_INTERVAL) return decide(relay, 'interval');
+  if (showing(relay, device, now)) return decide(relay, 'showing');
   const agg = aggregate(relay, device, host, now);
-  const lead = agg.attention[0] ?? agg.running[0];
-  if (!lead) return null;
+  let lead = agg.attention[0] ?? agg.running[0];
+  let attention = agg.attention.length > 0;
+  if (!lead && trigger) {
+    const category = trigger.category;
+    if (attentionCategories.includes(category)) {
+      lead = { agent: '', project: '' }; attention = true;
+    } else if (runningCategories.includes(category)) {
+      lead = { agent: '', project: '' };
+    }
+  }
+  if (!lead) return decide(relay, 'idle');
   const ticket = randomBytes(32).toString('base64url');
   const eventId = 'start-' + randomBytes(12).toString('hex');
   relay.run(`INSERT INTO live_activities (device,activity_id,host,registration_key,expires,latest_event_id)
     VALUES (?,?,?,?,?,?) ON CONFLICT(device) DO UPDATE SET activity_id=excluded.activity_id, host=excluded.host,
     registration_key=excluded.registration_key, token=NULL, expires=excluded.expires,
-    latest_event_id=excluded.latest_event_id, last_timestamp=0`,
+    latest_event_id=excluded.latest_event_id, last_timestamp=0, shown_session=NULL, shown_at=NULL`,
   device, PENDING + randomBytes(12).toString('hex'), host, hash(ticket), now + PENDING_START_TTL, eventId);
-  const details = { category: agg.attention.length ? 'approval_required' : 'task_started', agent: lead.agent,
+  const details = { category: attention ? 'approval_required' : 'task_started', agent: lead.agent,
     project: lead.project, visibility: 'silent' };
   // No route_json: the relay keeps a sealed route only until delivery (see
   // Relay.clean and the "route kept only until delivery" test), so there is
@@ -108,10 +205,11 @@ export function maybeAutoStart(relay, device, host, now) {
   // host's session list instead of guessing a pane (iter-20261115-2030, T4).
   relay.run(`INSERT INTO events (host_key,event_id,device,host,status,created,expires,due,attempts,state,context_json,details_json,host_ref,live_lines,live_only,start_json)
     VALUES (?,?,?,?,?,?,?,?,0,'queued',NULL,?,?,?,2,?)`, row.key, eventId, device, host,
-  agg.attention.length ? 'attention' : 'completed', now, now + PENDING_START_TTL, now, JSON.stringify(details),
+  attention ? 'attention' : 'completed', now, now + PENDING_START_TTL, now, JSON.stringify(details),
   row.host_ref ?? null, row.live_lines ?? 0,
   JSON.stringify({ hostId: host, hostName: row.host_name, ticket, prefix: row.activity_prefix ?? '' }));
   relay.run('UPDATE hosts SET last_auto_start=? WHERE device=? AND host=?', now, device, host);
+  relay.log?.('auto_start', { reason: 'started' });
   return eventId;
 }
 
@@ -133,14 +231,15 @@ export function handleActivity(relay, method, path, auth, body) {
     relay.run(`INSERT INTO live_activities (device,activity_id,host,registration_key,expires)
       VALUES (?,?,?,?,?) ON CONFLICT(device) DO UPDATE SET activity_id=excluded.activity_id,
       host=excluded.host,registration_key=excluded.registration_key,token=NULL,
-      expires=excluded.expires,latest_event_id=NULL,last_timestamp=0`,
+      expires=excluded.expires,latest_event_id=NULL,last_timestamp=0,shown_session=NULL,shown_at=NULL`,
     device.id, body.activityId, body.hostId, hash(token), relay.now() + 8 * 3600000);
     return { registrationToken: token };
   }
   if (path === '/v1/live-activity/auto' && method === 'PUT') {
-    fields(body, ['hostId', 'enabled', 'hostName', 'startToken', 'prefix']);
+    fields(body, ['hostId', 'enabled', 'hostName', 'startToken', 'prefix', 'activityShown']);
     const device = relay.owner(auth);
     if (!device.active) fail(409, 'device_inactive');
+    if (body.activityShown !== undefined && body.activityShown !== false) fail(400, 'invalid_auto');
     if (body.startToken !== undefined) {
       if (typeof body.startToken !== 'string' || !/^[a-f0-9]{64,512}$/i.test(body.startToken) || body.startToken.length % 2) fail(400, 'invalid_start_token');
       if (body.prefix !== undefined && !prefixes.includes(body.prefix)) fail(400, 'invalid_prefix');
@@ -155,6 +254,20 @@ export function handleActivity(relay, method, path, auth, body) {
         body.enabled ? 1 : 0, body.enabled ? 1 : 0, body.hostName ?? null, device.id, body.hostId);
       // Turning it on while a task already runs shows the activity now.
       if (body.enabled) maybeAutoStart(relay, device.id, body.hostId, relay.now());
+    }
+    if (body.activityShown === false) {
+      // The phone shows no activity (an app update ended it, or it ended while
+      // the app was not running). Forget what the relay still had, except a
+      // registration still on its way, and start again for a task that runs
+      // now: opening the app brings the activity back (LA2, LA3).
+      const now = relay.now();
+      const [alive, args] = unregisteredAlive(now);
+      const cleared = relay.run(`DELETE FROM live_activities WHERE device=? AND NOT (token IS NULL AND ${alive})`,
+        device.id, ...args).changes;
+      relay.log?.('activity_cleared', { cleared: Number(cleared) > 0 ? 1 : 0 });
+      const hosts = relay.db.prepare('SELECT host FROM hosts WHERE device=? AND active=1 AND auto_activity=1 ORDER BY host')
+        .all(device.id);
+      for (const { host } of hosts) if (maybeAutoStart(relay, device.id, host, now)) break;
     }
     return { ok: true };
   }
@@ -216,6 +329,11 @@ export function activityState(event, agg = event.aggregate) {
 // values under the plan's names. `eventId` and `route` are additive: the tap
 // opens the route with the host's key, and a widget that predates it ignores
 // both.
+// The sealed route of a private event (the lines state carries it too).
+const sealedRoute = event => {
+  if (!event.host_ref || !event.route_json) return undefined;
+  try { return JSON.parse(event.route_json); } catch { return undefined; }
+};
 export function privateActivityContent(event, timestamp, agg = event.aggregate) {
   const created = Number(event.created);
   const state = activityState(event, agg);
@@ -279,6 +397,9 @@ export function activityContent(event, timestamp, agg = event.aggregate) {
     // Additive: the widget resolves the host's name from its App Group.
     ...(event.host_ref ? { hostRef: event.host_ref } : {}),
     ...(lines.length ? { lines } : {}),
+    // The sealed tap route, as in the private state (R4, TF 177): a lines
+    // pairing is still private, and its taps open the agent's pane.
+    ...(sealedRoute(event) ? { route: sealedRoute(event) } : {}),
     // JSON string keeps the native Codable schema stable across context versions.
     contextJSON: context ? JSON.stringify(context) : '' };
 }

@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "scenario": "claude-tmux-root-question",
+  "agent": "claude",
+  "mux": "tmux",
+  "cwd": "root",
+  "steps": [
+    {
+      "at": "2026-11-19T05:56:05Z",
+      "hook": "UserPromptSubmit",
+      "cwd": "<repo>",
+      "response": {
+        "destinations": 1,
+        "queued": true,
+        "visibility": "silent"
+      },
+      "pushes": [
+        {
+          "eventId": "9c82ecc6594ea0af0ae264257521909665013b10eef379e825739470a0e47391",
+          "status": "completed",
+          "category": "task_started",
+          "silent": true,
+          "details": {
+            "category": "task_started",
+            "agent": "claude",
+            "session": "3d1c25ed3d987a5f3c7bef99e08c918c",
+            "body": "fix the build",
+            "project": "Shinsoku",
+            "visibility": "silent"
+          },
+          "liveActivityRoute": null
+        }
+      ]
+    },
+    {
+      "at": "2026-11-19T05:56:20Z",
+      "hook": "PreToolUse:AskUserQuestion",
+      "cwd": "<repo>",
+      "response": {
+        "destinations": 1,
+        "queued": true,
+        "visibility": "banner"
+      },
+      "pushes": [
+        {
+          "eventId": "6ca91b21dde98357d4945101621871b03d689a11abb333360ea0e0d204aa4544",
+          "status": "attention",
+          "category": "question",
+          "silent": false,
+          "details": {
+            "category": "question",
+            "agent": "claude",
+            "session": "3d1c25ed3d987a5f3c7bef99e08c918c",
+            "title": "Which target?",
+            "body": "1. ios\n2. android",
+            "project": "Shinsoku",
+            "visibility": "banner",
+            "lines": [
+              "Which target?",
+              "1. ios",
+              "2. android"
+            ],
+            "route": {
+              "version": 1,
+              "agent": "claude",
+              "thread": "a1431400-0000-4000-8000-000000000001",
+              "title": "Claude Code · a1431400",
+              "multiplexer": "tmux",
+              "session": "shinsoku",
+              "window": "claude",
+              "route": "6ca91b21dde98357d4945101621871b03d689a11abb333360ea0e0d204aa4544",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            }
+          },
+          "liveActivityRoute": {
+            "version": 1,
+            "agent": "claude",
+            "thread": "a1431400-0000-4000-8000-000000000001",
+            "title": "Claude Code · a1431400",
+            "multiplexer": "tmux",
+            "session": "shinsoku",
+            "window": "claude",
+            "route": "6ca91b21dde98357d4945101621871b03d689a11abb333360ea0e0d204aa4544",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+          }
+        }
+      ]
+    }
+  ]
+}

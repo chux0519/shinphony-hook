@@ -646,3 +646,16 @@ func TestAgyRepeatedUpgradeKeepsBoundedOwnership(t *testing.T) {
 		t.Fatal("not an exact restore:", err, string(raw))
 	}
 }
+
+// Round 04 (G2): agy asks for a command's permission without a hook event;
+// the daemon watches every tool step, so the tool events match every tool.
+func TestAgyToolEventsMatchEveryTool(t *testing.T) {
+	if agyToolMatcher != ".*" {
+		t.Fatalf("matcher %q", agyToolMatcher)
+	}
+	raw := []byte(`{"conversationId":"c1","stepIdx":4,"artifactDirectoryPath":"/d/antigravity-cli/brain/c1","toolCall":{"name":"run_command","args":{"CommandLine":"touch approved.txt","WaitMsBeforeAsync":5000}}}`)
+	h, ok := ParseAgyHook("PreToolUse", raw)
+	if !ok || h.Tool != "run_command" || h.Command != "touch approved.txt" || h.Artifacts != "/d/antigravity-cli/brain/c1" || h.Step == nil || *h.Step != 4 {
+		t.Fatalf("%+v", h)
+	}
+}

@@ -1,0 +1,40 @@
+{
+  "formula": "lowercase hex of sha256(utf8(\"shinphony-session-v1\" NUL agent NUL thread)), first 32 hex chars; NUL is one 0x00 byte",
+  "keys": [
+    {
+      "agent": "claude",
+      "thread": "a1431400-0000-4000-8000-000000000001",
+      "session": "3d1c25ed3d987a5f3c7bef99e08c918c"
+    },
+    {
+      "agent": "dsh",
+      "thread": "d5400000-0000-4000-8000-000000000002",
+      "session": "7f509a86b91ba852a9676c4e51d5f684"
+    },
+    {
+      "agent": "codex",
+      "thread": "c0de0000-0000-4000-8000-000000000003",
+      "session": "b302c421c7a53e1851e5d9b55aa5c2b2"
+    },
+    {
+      "agent": "agy",
+      "thread": "a9900000-0000-4000-8000-000000000004",
+      "session": "2c4444d7b4106ec168dc5a3ae7bb9aa0"
+    },
+    {
+      "agent": "claude",
+      "thread": "c1",
+      "session": "52fe9bb5812d1fccc67e64cd627413a4"
+    },
+    {
+      "agent": "codex",
+      "thread": "019a8f3e-1c2b-7d4e-9f00-abcdefabcdef",
+      "session": "5550c002e86e48e10e7e5191a8f881ff"
+    },
+    {
+      "agent": "agy",
+      "thread": "A_b-9",
+      "session": "5364cb5ffe69287b5fc5f219bfda2605"
+    }
+  ]
+}

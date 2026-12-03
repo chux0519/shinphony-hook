@@ -16,6 +16,15 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if dir := os.Getenv(fakeRexEnv); dir != "" {
+		fakeRexMain(dir)
+		os.Exit(0)
+	}
+	if os.Getenv(labReplayHookEnv) == "1" {
+		// A lab replay runs this test binary as the managed hook binary.
+		main()
+		os.Exit(0)
+	}
 	if err := privateUmask(); err != nil {
 		panic(err)
 	}
@@ -193,11 +202,17 @@ func TestServiceIPC(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var s struct{ Queue map[string]int }
+		var s struct {
+			Queue map[string]int
+			Trace *traceStatus
+		}
 		err = json.NewDecoder(resp.Body).Decode(&s)
 		resp.Body.Close()
 		if err != nil {
 			t.Fatal(err)
+		}
+		if s.Trace == nil || s.Trace.Failures != 0 || s.Trace.Error != "" {
+			t.Fatalf("status trace %+v", s.Trace)
 		}
 		if s.Queue["sent"] == 1 {
 			break

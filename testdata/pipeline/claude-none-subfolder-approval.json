@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "scenario": "claude-none-subfolder-approval",
+  "agent": "claude",
+  "mux": "none",
+  "cwd": "subfolder",
+  "steps": [
+    {
+      "at": "2026-11-19T05:56:05Z",
+      "hook": "UserPromptSubmit",
+      "cwd": "<repo>/lib",
+      "response": {
+        "destinations": 1,
+        "queued": true,
+        "visibility": "silent"
+      },
+      "pushes": [
+        {
+          "eventId": "9c82ecc6594ea0af0ae264257521909665013b10eef379e825739470a0e47391",
+          "status": "completed",
+          "category": "task_started",
+          "silent": true,
+          "details": {
+            "category": "task_started",
+            "agent": "claude",
+            "session": "3d1c25ed3d987a5f3c7bef99e08c918c",
+            "body": "fix the build",
+            "project": "Shinsoku",
+            "visibility": "silent"
+          },
+          "liveActivityRoute": null
+        }
+      ]
+    },
+    {
+      "at": "2026-11-19T05:56:20Z",
+      "hook": "Notification:permission_prompt",
+      "cwd": "<repo>/lib",
+      "response": {
+        "destinations": 1,
+        "queued": true,
+        "visibility": "banner"
+      },
+      "pushes": [
+        {
+          "eventId": "103dfd169f090efc4da415c281d91849b94d7c33ac4209a6433209dccdcb083d",
+          "status": "attention",
+          "category": "approval_required",
+          "silent": false,
+          "details": {
+            "category": "approval_required",
+            "agent": "claude",
+            "session": "3d1c25ed3d987a5f3c7bef99e08c918c",
+            "title": "Claude needs your permission to use Bash",
+            "body": "fix the build",
+            "project": "Shinsoku",
+            "visibility": "banner"
+          },
+          "liveActivityRoute": null
+        }
+      ]
+    }
+  ]
+}

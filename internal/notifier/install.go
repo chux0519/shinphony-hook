@@ -134,7 +134,11 @@ var codexHooks = hookTarget{
 	subcommand: "codex-hook-all",
 	// PreToolUse only for the question tools: the question shows on the phone
 	// the moment Codex asks it (request_user_input / request_user_input_async).
-	matchers: map[string]string{"PostToolUse": "Bash", "PreToolUse": "^request_user_input"},
+	// PostToolUse for every tool (no matcher): a task intent is a Bash
+	// PostToolUse, and the asked call's PostToolUse is the answer given in the
+	// terminal. Any other one goes on only while the daemon marked the session
+	// as waiting: the hook process returns at once, with no IPC (hooks.go).
+	matchers: map[string]string{"PreToolUse": "^request_user_input"},
 	events:   []string{"SessionStart", "UserPromptSubmit", "Stop", "PermissionRequest", "SessionEnd", "PostToolUse", "PreToolUse"},
 	invalid:  "invalid_codex_config",
 }

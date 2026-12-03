@@ -39,11 +39,23 @@ type credential struct {
 	// optional so credentials written by older Hooks stay valid.
 	E2E               *E2EKey `json:"e2e,omitempty"`
 	LiveActivityLines bool    `json:"liveActivityLines,omitempty"`
+	// Phone is the App's per-computer phone tag (iter-20261130-pairing-replace):
+	// written once, only used to tell `pairings --json` which pairings are of
+	// the asking phone. Absent on pairings made before it.
+	Phone string `json:"phone,omitempty"`
 }
+
+var phoneTag = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// ValidPhone reports a well-formed phone tag (32 lowercase hex).
+func ValidPhone(tag string) bool { return phoneTag.MatchString(tag) }
 
 func (c credential) valid() bool {
 	_, err := lanePrefix(c.Lane)
 	if c.E2E != nil && !c.E2E.valid() {
+		return false
+	}
+	if c.Phone != "" && !ValidPhone(c.Phone) {
 		return false
 	}
 	return c.Schema == 1 && err == nil && identifier.MatchString(c.Host) && secret.MatchString(c.Token)
@@ -201,6 +213,9 @@ func (s store) update(profile string, mutate func(*credential) error) error {
 	if err != nil {
 		return err
 	}
+	// The file's mtime is the pairing's creation time (`pairings --json`
+	// reports it): an update keeps it.
+	before, statErr := os.Stat(p)
 	tmp := filepath.Join(s.dir, ".stage-"+randomID())
 	f, err := createPrivate(tmp)
 	if err != nil {
@@ -217,6 +232,9 @@ func (s store) update(profile string, mutate func(*credential) error) error {
 	}
 	// Rename within the private directory replaces atomically; the staged file
 	// already has the credential's mode.
+	if statErr == nil {
+		os.Chtimes(tmp, before.ModTime(), before.ModTime())
+	}
 	if err = os.Rename(tmp, p); err != nil {
 		return errors.New("credential_write_failed")
 	}
@@ -225,8 +243,8 @@ func (s store) update(profile string, mutate func(*credential) error) error {
 
 // Preflight and journal happen BEFORE consuming a one-use pairing code.
 // Response loss keeps a marker; no retry/rotation of existing host credentials.
-func (s store) pair(profile, lane, host, code string, e2e *E2EKey, lines bool, r relay) error {
-	if !identifier.MatchString(profile) || !identifier.MatchString(host) || !secret.MatchString(code) {
+func (s store) pair(profile, lane, host, code string, e2e *E2EKey, lines bool, phone string, r relay) error {
+	if !identifier.MatchString(profile) || !identifier.MatchString(host) || !secret.MatchString(code) || (phone != "" && !ValidPhone(phone)) {
 		return errConfig
 	}
 	if _, err := lanePrefix(lane); err != nil {
@@ -252,6 +270,7 @@ func (s store) pair(profile, lane, host, code string, e2e *E2EKey, lines bool, r
 	// No code/token in marker. Explicitly keep it on ambiguous network failure.
 	if err = f.Sync(); err != nil {
 		f.Close()
+		os.Remove(marker)
 		return errors.New("journal_write_failed")
 	}
 	f.Close()
@@ -262,9 +281,12 @@ func (s store) pair(profile, lane, host, code string, e2e *E2EKey, lines bool, r
 	ctx, cancel := networkContext()
 	defer cancel()
 	if err = r.post(ctx, lane, "/v1/pair/exchange", "", map[string]string{"pairingCode": code}, &reply); err != nil {
+		if err == errNotSent && os.Remove(marker) == nil {
+			return errNotSent
+		}
 		return errors.New("pairing_needs_reconciliation")
 	}
-	c := credential{Schema: 1, Lane: lane, Host: reply.Host, Token: reply.Token, E2E: e2e, LiveActivityLines: lines}
+	c := credential{Schema: 1, Lane: lane, Host: reply.Host, Token: reply.Token, E2E: e2e, LiveActivityLines: lines, Phone: phone}
 	if !c.valid() || reply.Host != host {
 		return errors.New("pairing_needs_reconciliation")
 	}

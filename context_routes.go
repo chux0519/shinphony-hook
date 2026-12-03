@@ -31,8 +31,8 @@ func (q *queue) registerContexts(mux *http.ServeMux) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		if c.Multiplexer == "hc" {
-			// hc selection never changes another viewer's desktop focus.
+		if c.Multiplexer != "tmux" {
+			// hc and Rex selection never change another viewer's desktop focus.
 			json.NewEncoder(w).Encode(map[string]bool{"focused": false})
 			return
 		}
@@ -86,10 +86,37 @@ func fetchSnapshot(dir, id string) (*localSnapshot, error) {
 	}
 	return &c, nil
 }
+
+// attachRefusal is attach-event's answer when it does not attach (B7, D8).
+// main prints it as a marker the App reads and exits with its code: 3 when
+// the host answered that the pane is gone (the App shows the session list),
+// 4 for any other refusal (the App attaches the session by name).
+type attachRefusal struct{ reason string }
+
+func (r attachRefusal) Error() string { return r.reason }
+
+// gone is the one host answer that means the pane is not there.
+func (r attachRefusal) gone() bool { return r.reason == "pane_gone" }
+
+func (r attachRefusal) exitCode() int {
+	if r.gone() {
+		return 3
+	}
+	return 4
+}
+
+// attachRefusalMarker is printed on stdout before attach-event exits refused.
+// It is an OSC 9 the App's terminal ignores; the reason is a closed code.
+func attachRefusalMarker(r attachRefusal) string {
+	return "\x1b]9;shinphony-attach-refused=" + r.reason + "\x07"
+}
+
 func attachContext(dir, id string) error {
 	c, err := fetchSnapshot(dir, id)
 	if err != nil {
-		return err
+		// The daemon does not know the event (expired, restarted) or did not
+		// answer: nothing was said about the pane.
+		return attachRefusal{err.Error()}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -97,7 +124,11 @@ func attachContext(dir, id string) error {
 		return attachHcContext(ctx, c)
 	}
 	if err = selectContext(ctx, c); err != nil {
-		return err
+		var r attachRefusal
+		if errors.As(err, &r) {
+			return r
+		}
+		return attachRefusal{err.Error()}
 	}
 	return execAttach(tmuxExecutable(), []string{"-u", "-S", c.Socket, "attach-session", "-t", c.SessionID})
 }
@@ -111,21 +142,37 @@ func selectContext(ctx context.Context, c *localSnapshot) error {
 		return validateHcContext(ctx, c)
 	}
 	if c.Multiplexer != "tmux" || !filepath.IsAbs(c.Socket) {
-		return errors.New("unsupported_target")
+		return attachRefusal{"unsupported_target"}
 	}
 	raw, err := tmuxOutput(ctx, "-S", c.Socket, "display-message", "-p", "-t", c.PaneID, "#{pid}\t#{session_id}\t#{window_id}\t#{pane_id}\t#{pane_pid}")
-	expected := strings.Join([]string{c.ServerPID, c.SessionID, c.WindowID, c.PaneID, c.PanePID}, "\t")
-	if err != nil || strings.TrimSpace(raw) != expected || processStart(ctx, c.AgentPID) != c.AgentStart || !processUnderPane(ctx, c.AgentPID, c.PanePID) {
-		return errors.New("target_exited_or_replaced")
+	if err != nil {
+		if ctx.Err() != nil {
+			// A slow tmux is not an answer (D8).
+			return attachRefusal{"target_unavailable"}
+		}
+		// tmux answered: no server on the socket, or no such pane.
+		return attachRefusal{"pane_gone"}
+	}
+	got := strings.Split(strings.TrimSpace(raw), "\t")
+	if len(got) != 5 || got[0] != c.ServerPID || got[3] != c.PaneID || got[4] != c.PanePID {
+		// Another server, or the pane id now names another pane: the
+		// recorded pane is gone.
+		return attachRefusal{"pane_gone"}
+	}
+	if got[1] != c.SessionID || got[2] != c.WindowID {
+		return attachRefusal{"pane_moved"}
+	}
+	if !agentStartMatches(ctx, c.AgentPID, c.Thread, c.AgentStart) || !processUnderPane(ctx, c.AgentPID, c.PanePID) {
+		return attachRefusal{"agent_exited"}
 	}
 	// Never create a session or run codex resume from push-controlled strings.
 	// select-pane uses stable numeric IDs. Other clients sharing this session may
 	// see the pane selection too; no detach-client or kill-session is performed.
 	if _, err = tmuxOutput(ctx, "-S", c.Socket, "select-pane", "-t", c.PaneID); err != nil {
-		return errors.New("target_unavailable")
+		return attachRefusal{"target_unavailable"}
 	}
 	if _, err = tmuxOutput(ctx, "-S", c.Socket, "select-window", "-t", c.WindowID); err != nil {
-		return errors.New("target_unavailable")
+		return attachRefusal{"target_unavailable"}
 	}
 	return nil
 }

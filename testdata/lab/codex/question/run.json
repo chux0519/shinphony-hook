@@ -1,0 +1,105 @@
+{
+  "schema": 1,
+  "agent": "codex",
+  "scenario": "question",
+  "recorded": "2026-11-20",
+  "model": "gpt-6-luna",
+  "pairing": "private",
+  "faults": {},
+  "terminals": [
+    {
+      "mux": "hc",
+      "address": "t27c",
+      "name": "lab-codex-question-56061",
+      "parent": "t256",
+      "exit": 0,
+      "row": {
+        "address": "t27c",
+        "name": "lab-codex-question-56061",
+        "state": "live",
+        "reason": null,
+        "created_ms": 1795169956067,
+        "status_ms": 0,
+        "pid": 0,
+        "cwd": "<repo>",
+        "parent": "t256",
+        "labels": {
+          "where": "Shinphony / 1"
+        },
+        "status": null,
+        "foreground": null
+      }
+    }
+  ],
+  "outcome": {
+    "checks": [
+      {
+        "name": "agent ran (5 hook payloads)",
+        "result": "PASS"
+      },
+      {
+        "name": "every input decided or has a reason (4 inputs)",
+        "result": "PASS"
+      },
+      {
+        "name": "the relay accepted every push (4 sent)",
+        "result": "PASS"
+      },
+      {
+        "name": "scenario pushes: session_started task_started question session_ended",
+        "result": "PASS"
+      },
+      {
+        "name": "one row per session (1 sessions, 1 panes)",
+        "result": "PASS"
+      },
+      {
+        "name": "D11: every push has a route (4 pushes)",
+        "result": "PASS"
+      },
+      {
+        "name": "one pane per session",
+        "result": "PASS"
+      },
+      {
+        "name": "pushes match the model (input, host, category, route)",
+        "result": "PASS"
+      },
+      {
+        "name": "taps open the pane (notification, Live Activity, row; early and late)",
+        "result": "PASS"
+      },
+      {
+        "name": "lifecycle events never take the Live Activity",
+        "result": "PASS"
+      },
+      {
+        "name": "no pairing retired",
+        "result": "PASS"
+      },
+      {
+        "name": "the pane is named",
+        "result": "PASS"
+      },
+      {
+        "name": "the phone knows the host and opens every push (4 alerts, 2 Live Activity updates)",
+        "result": "PASS"
+      },
+      {
+        "name": "the real agent configs and Hook are untouched",
+        "result": "PASS"
+      },
+      {
+        "name": "codex seatbelt, no lab kernel sandbox",
+        "result": "PASS",
+        "detail": "codex's own sandbox cannot start inside sandbox-exec: its workspace-write seatbelt, the integrity check and the path guard instead"
+      }
+    ],
+    "pushes": [
+      "session_started",
+      "task_started",
+      "question",
+      "session_ended"
+    ]
+  }
+}

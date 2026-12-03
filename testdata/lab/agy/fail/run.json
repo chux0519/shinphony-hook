@@ -1,0 +1,133 @@
+{
+  "schema": 1,
+  "agent": "agy",
+  "scenario": "fail",
+  "recorded": "2026-11-20",
+  "model": "gemini-3.8-flash-low",
+  "pairing": "private",
+  "faults": {},
+  "terminals": [
+    {
+      "mux": "hc",
+      "address": "t29h",
+      "name": "lab-agy-fail-21043",
+      "parent": "t284",
+      "exit": 1,
+      "row": {
+        "address": "t29h",
+        "name": "lab-agy-fail-21043",
+        "state": "live",
+        "reason": null,
+        "created_ms": 1795182021048,
+        "status_ms": 0,
+        "pid": 0,
+        "cwd": "<repo>",
+        "parent": "t284",
+        "labels": {
+          "where": "Shinphony / 1"
+        },
+        "status": null,
+        "foreground": null
+      }
+    }
+  ],
+  "outcome": {
+    "checks": [
+      {
+        "name": "agent ran (2 hook payloads)",
+        "result": "PASS"
+      },
+      {
+        "name": "every input decided or has a reason (2 inputs)",
+        "result": "PASS"
+      },
+      {
+        "name": "the relay accepted every push (2 sent)",
+        "result": "PASS"
+      },
+      {
+        "name": "scenario pushes: session_started task_started",
+        "result": "PASS"
+      },
+      {
+        "name": "one row per session (1 sessions, 1 panes)",
+        "result": "PASS"
+      },
+      {
+        "name": "D11: every push has a route (2 pushes)",
+        "result": "PASS"
+      },
+      {
+        "name": "one pane per session",
+        "result": "PASS"
+      },
+      {
+        "name": "pushes match the model (input, host, category, route)",
+        "result": "PASS"
+      },
+      {
+        "name": "taps open the pane (notification, Live Activity, row; early and late)",
+        "result": "PASS"
+      },
+      {
+        "name": "lifecycle events never take the Live Activity",
+        "result": "PASS"
+      },
+      {
+        "name": "no pairing retired",
+        "result": "PASS"
+      },
+      {
+        "name": "the pane is named",
+        "result": "PASS"
+      },
+      {
+        "name": "the phone knows the host and opens every push (2 alerts, 1 Live Activity updates)",
+        "result": "PASS"
+      },
+      {
+        "name": "the real agent configs and Hook are untouched",
+        "result": "PASS"
+      },
+      {
+        "name": "the Hook's reader leaves agy's db and -wal byte-identical",
+        "result": "PASS",
+        "detail": "1 db(s); the -shm is SQLite's shared index, where readers take read marks"
+      }
+    ],
+    "pushes": [
+      "session_started",
+      "task_started"
+    ]
+  },
+  "agySteps": [
+    {
+      "offsetMs": 8,
+      "conversation": "bd608a1b-7e64-465b-99a4-39783443a3d7",
+      "step": 0,
+      "type": 14,
+      "status": 3
+    },
+    {
+      "offsetMs": 3903,
+      "conversation": "bd608a1b-7e64-465b-99a4-39783443a3d7",
+      "step": 1,
+      "type": 15,
+      "status": 8
+    },
+    {
+      "offsetMs": 4468,
+      "conversation": "bd608a1b-7e64-465b-99a4-39783443a3d7",
+      "step": 1,
+      "type": 15,
+      "status": 3
+    },
+    {
+      "offsetMs": 4468,
+      "conversation": "bd608a1b-7e64-465b-99a4-39783443a3d7",
+      "step": 2,
+      "type": 132,
+      "status": 1
+    }
+  ]
+}

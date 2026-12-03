@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "scenario": "agy-hc-root-question",
+  "agent": "agy",
+  "mux": "hc",
+  "cwd": "root",
+  "steps": [
+    {
+      "at": "2026-11-19T05:56:05Z",
+      "hook": "PreInvocation",
+      "cwd": "<repo>",
+      "response": {
+        "destinations": 1,
+        "queued": true,
+        "visibility": "silent"
+      },
+      "pushes": [
+        {
+          "eventId": "0a8c7a9c2bd24acb7eeb96ca913177600ef1883f2a9c090be67fd817f00d51e5",
+          "status": "completed",
+          "category": "task_started",
+          "silent": true,
+          "details": {
+            "category": "task_started",
+            "agent": "agy",
+            "session": "2c4444d7b4106ec168dc5a3ae7bb9aa0",
+            "body": "fix the build",
+            "project": "Shinsoku",
+            "visibility": "silent",
+            "route": {
+              "version": 1,
+              "agent": "agy",
+              "thread": "a9900000-0000-4000-8000-000000000004",
+              "title": "claude-shinsoku",
+              "multiplexer": "hc",
+              "session": "claude-shinsoku",
+              "window": "t7",
+              "route": "0a8c7a9c2bd24acb7eeb96ca913177600ef1883f2a9c090be67fd817f00d51e5",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "space": "herdr-core"
+            }
+          },
+          "liveActivityRoute": {
+            "version": 1,
+            "agent": "agy",
+            "thread": "a9900000-0000-4000-8000-000000000004",
+            "title": "claude-shinsoku",
+            "multiplexer": "hc",
+            "session": "claude-shinsoku",
+            "window": "t7",
+            "route": "0a8c7a9c2bd24acb7eeb96ca913177600ef1883f2a9c090be67fd817f00d51e5",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "space": "herdr-core"
+          }
+        }
+      ]
+    },
+    {
+      "at": "2026-11-19T05:56:20Z",
+      "hook": "PreToolUse:ask_question",
+      "cwd": "<repo>",
+      "response": {
+        "destinations": 1,
+        "queued": true,
+        "visibility": "banner"
+      },
+      "pushes": [
+        {
+          "eventId": "aee069fa8fd191f95f1c5b5fdb91e590e276c2c3b6818f0ae79807f45148e707",
+          "status": "attention",
+          "category": "question",
+          "silent": false,
+          "details": {
+            "category": "question",
+            "agent": "agy",
+            "session": "2c4444d7b4106ec168dc5a3ae7bb9aa0",
+            "title": "Which target?",
+            "body": "1. ios\n2. android",
+            "project": "Shinsoku",
+            "visibility": "banner",
+            "lines": [
+              "Which target?",
+              "1. ios",
+              "2. android"
+            ],
+            "route": {
+              "version": 1,
+              "agent": "agy",
+              "thread": "a9900000-0000-4000-8000-000000000004",
+              "title": "claude-shinsoku",
+              "multiplexer": "hc",
+              "session": "claude-shinsoku",
+              "window": "t7",
+              "route": "aee069fa8fd191f95f1c5b5fdb91e590e276c2c3b6818f0ae79807f45148e707",
+              "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "space": "herdr-core"
+            }
+          },
+          "liveActivityRoute": {
+            "version": 1,
+            "agent": "agy",
+            "thread": "a9900000-0000-4000-8000-000000000004",
+            "title": "claude-shinsoku",
+            "multiplexer": "hc",
+            "session": "claude-shinsoku",
+            "window": "t7",
+            "route": "aee069fa8fd191f95f1c5b5fdb91e590e276c2c3b6818f0ae79807f45148e707",
+            "binary": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "space": "herdr-core"
+          }
+        }
+      ]
+    }
+  ]
+}
