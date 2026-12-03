@@ -69,9 +69,23 @@ Rewritten atomically on every change:
 
 ## Per-OS pieces (Go)
 
-`screenHostAppPath() (string, bool)`, `launchScreenHost() error`,
+`screenHostAppPath() (string, bool)`, `launchScreenHost(stateDir string) error`,
 `screenConsoleDesktop() string` in `screen_launch_<os>.go`; the process start
 time in `screen_proc_<os>.go`. Linux and other targets report not installed.
+
+### macOS
+
+- App: the bundle with id `net.potafree.shinphony.hook`, first found in
+  `/Applications`, then `~/Applications` (a real bundle directory; links are not followed).
+- Launch: `open -g -a <that path> --args --background --state-dir <the CLI's state dir>`.
+  Opening by path never wakes a development build with the same bundle id.
+- The host takes its state dir from `--state-dir` in its arguments, else
+  `SHINPHONY_HOOK_STATE_DIR`, else `~/.shinphony-agent`. An app that already runs
+  keeps the state dir it started with and ignores new arguments; if that differs
+  from the CLI's, no ack arrives and `screen arm` answers `timeout`. Installed
+  Hooks always use the default, so app and CLI agree.
+- Desktop: from the console users (`ioreg`): `active` for this user's session on
+  the console, `locked` when its screen is locked, else `none`.
 
 ### Windows
 

@@ -5,7 +5,8 @@ import ShinphonyScreenHost
 /// shut down at quit, reached from Dart over
 /// `net.potafree.shinphony.hook/screen-host`.
 enum ScreenHost {
-  static let controller = ScreenHostController(stateDirectory: ScreenHostMethods.stateDirectory())
+  static let controller = ScreenHostController(
+    stateDirectory: ScreenHostMethods.stateDirectory(arguments: ProcessInfo.processInfo.arguments))
   private static var channel: FlutterMethodChannel?
 
   static func attach(_ messenger: FlutterBinaryMessenger) {
