@@ -126,8 +126,7 @@ class SessionRunner : public std::enable_shared_from_this<SessionRunner> {
   }
 
   void StrandLoop() {
-    session_->Begin(hello_, desktop_, NowMicros());
-    for (const auto& m : early_) session_->OnMessage(m, NowMicros());
+    session_->Begin(hello_, desktop_, NowMicros(), early_);
     early_.clear();
     auto nextTick = std::chrono::steady_clock::now();
     for (;;) {

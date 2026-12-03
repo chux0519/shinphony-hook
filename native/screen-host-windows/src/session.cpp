@@ -47,9 +47,21 @@ bool Session::Admit(int64_t captureMicros) {
   return admitted;
 }
 
-void Session::Begin(const proto::Hello& hello, DesktopState desktop, int64_t nowMicros) {
+void Session::Begin(const proto::Hello& hello, DesktopState desktop, int64_t nowMicros,
+                    const std::vector<proto::ClientMessage>& early) {
   requestW_ = hello.maxWidth;
   requestH_ = hello.maxHeight;
+  // Settings that came with the Hello shape the first capture (no restart).
+  for (const auto& m : early) {
+    if (std::holds_alternative<proto::Settings>(m)) OnMessage(m, nowMicros);
+  }
+  BeginVideo(hello, desktop, nowMicros);
+  for (const auto& m : early) {
+    if (!std::holds_alternative<proto::Settings>(m)) OnMessage(m, nowMicros);
+  }
+}
+
+void Session::BeginVideo(const proto::Hello&, DesktopState desktop, int64_t nowMicros) {
   desktop_ = desktop;
   if (desktop_ != DesktopState::kActive) notActiveSince_ = nowMicros;
   lastTimingMicros_ = nowMicros;
