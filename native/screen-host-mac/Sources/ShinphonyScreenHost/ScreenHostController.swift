@@ -118,11 +118,15 @@ public final class ScreenHostController {
   /// Called after every status change (any thread), for the app's UI.
   public var onChange: (() -> Void)?
 
-  /// `stateDirectory` is the Hook state dir the CLI reports.
-  public init(stateDirectory: URL, defaults: UserDefaults = .standard,
+  /// `stateDirectory` is the Hook state dir the CLI reports; the user's switch
+  /// lives there. `defaults` only holds an older build's switch, moved into
+  /// the default state dir once.
+  public init(stateDirectory: URL, defaults: UserDefaults? = .standard,
+              home: URL = FileManager.default.homeDirectoryForCurrentUser,
               environment: ScreenHostEnvironment = .live) {
     self.environment = environment
-    autostart = ScreenHostAutostart(defaults: defaults, screenRecordingAllowed: environment.screenRecording)
+    autostart = ScreenHostAutostart(stateDirectory: stateDirectory, legacyDefaults: defaults, home: home,
+                                    screenRecordingAllowed: environment.screenRecording)
     status = ScreenHostStatusFile(stateDirectory: stateDirectory)
     startedAt = ScreenHostStatusFile.processStartMillis(pid: getpid())
       ?? Int64(Date().timeIntervalSince1970 * 1000)
