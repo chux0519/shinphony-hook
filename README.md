@@ -50,6 +50,7 @@ go vet ./...
 cd site && npm ci && node --test            # Worker tests
 cd site && sh test/pair_test.sh              # /pair script tests
 python3 tool/scrub_public.py                 # scrub gate (also in CI)
+python3 tool/test_install_bootstrap.py       # install.sh tests
 ```
 
 CI (`.github/workflows/ci.yml`) runs the scrub gate, `go vet`, the short test
