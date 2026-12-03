@@ -129,7 +129,7 @@ class ScrubTests(unittest.TestCase):
 
     def test_binary_certificates_are_skipped(self):
         with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / 'root.cer').write_bytes(b'\x30\x82\xff\xfe\x00 PRIVATE KEY')
+            (Path(tmp) / 'root.cer').write_bytes(b'\x30\x82\xff\xfe\x00-----BEGIN ' + b'PRIVATE KEY-----')
             findings, scanned = scrub.scan(tmp)
             self.assertEqual(findings, [])
             self.assertEqual(scanned, 0)
