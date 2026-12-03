@@ -4,6 +4,11 @@ import Foundation
 /// so the app can bring it back at launch without asking for anything.
 public struct ScreenHostAutostart {
   public static let key = "shinphony.screenHost.enabled"
+  public static let legacyKey = key
+  public init(stateDirectory: URL, legacyDefaults: UserDefaults?, home: URL,
+              screenRecordingAllowed: @escaping () -> Bool) {
+    self.init(defaults: legacyDefaults ?? .standard, screenRecordingAllowed: screenRecordingAllowed)
+  }
   private let defaults: UserDefaults
   private let screenRecordingAllowed: () -> Bool
 
