@@ -1,0 +1,68 @@
+#!/bin/sh
+# Tests the checks of release_macos.sh and verify_macos_release.sh without
+# building, signing or notarizing anything.
+#   sh tool/test_release_macos.sh
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+fails=0
+
+check() { # want(ok|fail) label pattern-in-output command...
+  want=$1 label=$2 pattern=$3
+  shift 3
+  if "$@" >"$work/out" 2>&1; then got=ok; else got=fail; fi
+  if [ "$got" != "$want" ]; then
+    echo "FAIL $label (got $got)"; cat "$work/out"; fails=$((fails + 1))
+  elif [ -n "$pattern" ] && ! grep -q -- "$pattern" "$work/out"; then
+    echo "FAIL $label (no '$pattern' in the output)"; cat "$work/out"; fails=$((fails + 1))
+  else
+    echo "ok   $label"
+  fi
+}
+
+zip_of() { # name bundle-id -> zip path; an ad-hoc signed fake bundle
+  app="$work/$1/Shinphony Hook.app"
+  mkdir -p "$app/Contents/MacOS"
+  cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>$2</string>
+<key>CFBundleExecutable</key><string>Shinphony Hook</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>LSUIElement</key><true/>
+</dict></plist>
+PLIST
+  cp /usr/bin/true "$app/Contents/MacOS/Shinphony Hook"
+  codesign --force --sign - "$app" >/dev/null 2>&1
+  ditto -c -k --keepParent "$app" "$work/$1.zip"
+  echo "$work/$1.zip"
+}
+
+verify="$here/verify_macos_release.sh"
+good_id=$(zip_of adhoc net.potafree.shinphony.hook)
+other_id=$(zip_of other net.potafree.shinphony.other)
+
+check fail "verify: no arguments"            "usage"           sh "$verify"
+check fail "verify: missing zip"             "no such zip"     sh "$verify" "$work/none.zip"
+check fail "verify: sha256 mismatch"         "sha256"          sh "$verify" "$good_id" --sha256 0000
+check fail "verify: wrong bundle id"         "bundle id"       sh "$verify" "$other_id"
+check fail "verify: ad-hoc signature"        "Developer ID"    sh "$verify" "$good_id"
+check fail "verify: team id is required"     "--team"          sh "$verify" "$good_id" --team
+
+release="$here/release_macos.sh"
+repo=$(git -C "$here" rev-parse --show-toplevel)
+head=$(git -C "$repo" rev-parse HEAD)
+check fail "release: no arguments"           "usage"           sh "$release"
+check fail "release: unknown commit"         "unknown commit"  sh "$release" 0123456789abcdef0123 "$work/out1"
+check fail "release: notary config missing"  "notary config" \
+  env SHINPHONY_RELEASE_ENV="$work/missing.env" sh "$release" "$head" "$work/out2"
+printf 'NOTARY_KEY_ID=ABC\nNOTARY_ISSUER=00000000-0000-0000-0000-000000000000\nNOTARY_KEY_PATH=%s\n' \
+  "$work/nokey.p8" > "$work/partial.env"
+check fail "release: notary key file missing" "notary key" \
+  env SHINPHONY_RELEASE_ENV="$work/partial.env" sh "$release" "$head" "$work/out3"
+if grep -q "nokey.p8" "$work/out"; then echo "FAIL release: printed the key path"; fails=$((fails + 1)); else echo "ok   release: key path never printed"; fi
+[ ! -e "$work/out1" ] && [ ! -e "$work/out2" ] && [ ! -e "$work/out3" ] && echo "ok   release: nothing built on a refusal" ||
+  { echo "FAIL release: wrote output on a refusal"; fails=$((fails + 1)); }
+
+[ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
