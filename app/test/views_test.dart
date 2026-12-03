@@ -30,7 +30,15 @@ class FakeHost implements ScreenHostControl {
   bool get available => true;
   final toggles = <bool>[];
   @override
-  Future<void> setEnabled(bool on) async => toggles.add(on);
+  Future<void> setEnabled(bool on) async {
+    if (failWith != null) throw ScreenHostFailure(failWith!);
+    toggles.add(on);
+  }
+
+  String? failWith;
+  int refreshes = 0;
+  @override
+  Future<void> refresh() async => refreshes++;
 }
 
 ScreenStatus status({bool installed = true, bool running = true, bool enabled = true, bool screen = true,
@@ -98,6 +106,20 @@ void main() {
     await t.tap(find.byType(Switch));
     await t.pumpAndSettle();
     expect(host.toggles, [true]);
+  });
+
+  testWidgets('remote screen: a refresh asks the host to re-check first', (t) async {
+    final host = FakeHost();
+    await pump(t, FakeSource(status()), tab: 1, host: host);
+    expect(host.refreshes, 1);
+  });
+
+  testWidgets('remote screen: a host refusal is shown', (t) async {
+    final host = FakeHost()..failWith = 'no grant';
+    await pump(t, FakeSource(status(enabled: false)), tab: 1, host: host);
+    await t.tap(find.byType(Switch));
+    await t.pumpAndSettle();
+    expect(find.textContaining('no grant'), findsOneWidget);
   });
 
   testWidgets('remote screen: switch disabled without a host in this build', (t) async {
