@@ -172,7 +172,7 @@ func TestUpdateCLINowRespectsUninstall(t *testing.T) {
 // run() rejects long argument lists before dispatch, except for commands
 // that validate their own arguments.
 func TestUpdateValidatesItsOwnArguments(t *testing.T) {
-	for _, cmd := range []string{"update", "pairings", "check-update"} {
+	for _, cmd := range []string{"update", "pairings", "check-update", "app"} {
 		if !validatesOwnArgs(cmd) {
 			t.Fatalf("%s is cut off by the generic usage check", cmd)
 		}

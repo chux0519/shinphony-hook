@@ -53,6 +53,8 @@ type screenHostStatus struct {
 	Port        int               `json:"port"`
 	Permissions screenPermissions `json:"permissions"`
 	Desktop     string            `json:"desktop"`
+	// Session: a phone is connected right now (the app is not replaced then).
+	Session bool `json:"session"`
 }
 
 // screenStatus is what `screen status --json` prints.

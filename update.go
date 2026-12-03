@@ -153,23 +153,40 @@ func verifiedUpdate(ctx context.Context, dir string, p updatePolicy, progress ..
 // release, downloading no binary.
 func latestRelease(ctx context.Context, dir string, p updatePolicy, client *http.Client) (*updater.Updater, *metadata.TargetFiles, releaseInfo, error) {
 	var info releaseInfo
+	u, err := tufUpdater(ctx, dir, p, client)
+	if err != nil {
+		return nil, nil, info, err
+	}
+	target, err := u.GetTargetInfo("agent/" + runtime.GOOS + "-" + runtime.GOARCH)
+	if err != nil {
+		return nil, nil, info, err
+	}
+	if target.Custom == nil || json.Unmarshal(*target.Custom, &info) != nil || info.Sequence <= 0 || info.APIVersion != 2 || info.Platform != runtime.GOOS+"-"+runtime.GOARCH || target.Length <= 0 || target.Length > 64*1024*1024 {
+		return nil, nil, info, errors.New("incompatible_release")
+	}
+	return u, target, info, nil
+}
+
+// tufUpdater refreshes the signed metadata (root, timestamp, snapshot,
+// targets) for this policy; targets are then read from it.
+func tufUpdater(ctx context.Context, dir string, p updatePolicy, client *http.Client) (*updater.Updater, error) {
 	origins := map[string]bool{}
 	for _, raw := range []string{p.MetadataURL, p.TargetsURL} {
 		u, err := url.Parse(raw)
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-			return nil, nil, info, errors.New("invalid_update_origin")
+			return nil, errors.New("invalid_update_origin")
 		}
 		origins[u.Scheme+"://"+u.Host] = true
 	}
 	cfg, err := config.New(p.MetadataURL, p.Root)
 	if err != nil {
-		return nil, nil, info, err
+		return nil, err
 	}
 	cfg.LocalMetadataDir = filepath.Join(dir, "metadata")
 	cfg.LocalTargetsDir = filepath.Join(dir, "targets")
 	for _, path := range []string{cfg.LocalMetadataDir, cfg.LocalTargetsDir} {
 		if err = prepareDir(path); err != nil {
-			return nil, nil, info, err
+			return nil, err
 		}
 	}
 	cfg.RemoteTargetsURL = p.TargetsURL
@@ -187,19 +204,12 @@ func latestRelease(ctx context.Context, dir string, p updatePolicy, client *http
 	cfg.Fetcher = updateFetcher{ctx, origins, &copyClient}
 	u, err := updater.New(cfg)
 	if err != nil {
-		return nil, nil, info, err
+		return nil, err
 	}
 	if err = u.Refresh(); err != nil {
-		return nil, nil, info, err
+		return nil, err
 	}
-	target, err := u.GetTargetInfo("agent/" + runtime.GOOS + "-" + runtime.GOARCH)
-	if err != nil {
-		return nil, nil, info, err
-	}
-	if target.Custom == nil || json.Unmarshal(*target.Custom, &info) != nil || info.Sequence <= 0 || info.APIVersion != 2 || info.Platform != runtime.GOOS+"-"+runtime.GOARCH || target.Length <= 0 || target.Length > 64*1024*1024 {
-		return nil, nil, info, errors.New("incompatible_release")
-	}
-	return u, target, info, nil
+	return u, nil
 }
 
 func verifiedUpdateWithClient(ctx context.Context, dir string, p updatePolicy, client *http.Client, progress ...func(string) error) (string, releaseInfo, error) {
