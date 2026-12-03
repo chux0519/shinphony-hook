@@ -16,6 +16,7 @@ class MainFlutterWindow: NSWindow {
     RegisterGeneratedPlugins(registry: flutterViewController)
     LoginItemChannel.register(messenger: flutterViewController.engine.binaryMessenger)
     ScreenHost.attach(flutterViewController.engine.binaryMessenger)
+    AppChannel.register(messenger: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
   }
@@ -56,5 +57,25 @@ enum LoginItemChannel {
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+}
+
+/// net.potafree.shinphony.hook/app: quit() ends the app through
+/// NSApp.terminate, so applicationWillTerminate shuts the screen host down.
+enum AppChannel {
+  private static var channel: FlutterMethodChannel?
+
+  static func register(messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "net.potafree.shinphony.hook/app", binaryMessenger: messenger)
+    channel.setMethodCallHandler { call, result in
+      switch call.method {
+      case "quit":
+        result(nil)
+        DispatchQueue.main.async { NSApp.terminate(nil) }
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    Self.channel = channel
   }
 }

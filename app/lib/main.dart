@@ -8,6 +8,7 @@ import 'package:tray_manager/legacy.dart';
 import 'package:window_manager/legacy.dart';
 
 import 'src/app.dart';
+import 'src/app_quit.dart';
 import 'src/cli_locator.dart';
 import 'src/hook_cli.dart';
 import 'src/hook_model.dart';
@@ -78,12 +79,15 @@ class _Tray with TrayListener, WindowListener {
     unawaited(model.refresh());
   }
 
-  Future<void> _quit() async {
-    await trayManager.destroy();
-    await windowManager.setPreventClose(false);
-    await windowManager.destroy();
-    exit(0);
-  }
+  Future<void> _quit() => AppQuit(
+        macos: Platform.isMacOS,
+        removeTray: trayManager.destroy,
+        closeWindow: () async {
+          await windowManager.setPreventClose(false);
+          await windowManager.destroy();
+        },
+        hardExit: () => exit(0),
+      ).quit();
 
   @override
   void onTrayIconMouseDown() => trayManager.popUpContextMenu();

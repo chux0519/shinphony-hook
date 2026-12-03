@@ -18,6 +18,11 @@ abstract interface class ScreenHostControl {
   bool get available;
   Future<void> setEnabled(bool on);
   Future<void> refresh();
+
+  /// Ask macOS for the grant; this also lists the app in System Settings.
+  /// Only ever sent from the user's own button.
+  Future<void> requestScreenRecording();
+  Future<void> requestAccessibility();
 }
 
 class UnavailableScreenHost implements ScreenHostControl {
@@ -28,6 +33,10 @@ class UnavailableScreenHost implements ScreenHostControl {
   Future<void> setEnabled(bool on) async {}
   @override
   Future<void> refresh() async {}
+  @override
+  Future<void> requestScreenRecording() async {}
+  @override
+  Future<void> requestAccessibility() async {}
 }
 
 class MethodChannelScreenHost implements ScreenHostControl {
@@ -61,4 +70,8 @@ class MethodChannelScreenHost implements ScreenHostControl {
   Future<void> setEnabled(bool on) => _call('setEnabled', on);
   @override
   Future<void> refresh() => _call('refresh');
+  @override
+  Future<void> requestScreenRecording() => _call('requestScreenRecording');
+  @override
+  Future<void> requestAccessibility() => _call('requestAccessibility');
 }

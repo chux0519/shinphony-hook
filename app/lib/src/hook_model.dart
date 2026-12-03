@@ -67,6 +67,18 @@ class HookModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The user's Allow button: ask the host for a grant, then re-read.
+  Future<void> requestGrant({required bool screen}) async {
+    if (!host.available) return;
+    try {
+      await (screen ? host.requestScreenRecording() : host.requestAccessibility());
+      hostError = null;
+    } catch (e) {
+      hostError = '$e';
+    }
+    await refresh();
+  }
+
   /// Retires a pairing; the caller has asked the user first.
   Future<void> retirePairing(String profile) async {
     final s = source;
