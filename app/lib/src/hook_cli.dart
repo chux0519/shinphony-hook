@@ -42,13 +42,17 @@ class HookCli implements HookSource {
   final ProcessRunner _runner;
   final Duration timeout;
 
-  HookCli(this.cliPath, {ProcessRunner? runner, this.timeout = const Duration(seconds: 15)})
+  /// Passed as --state-dir to every call, so the CLI and the app use the same
+  /// state directory.
+  final String? stateDir;
+
+  HookCli(this.cliPath, {this.stateDir, ProcessRunner? runner, this.timeout = const Duration(seconds: 15)})
       : _runner = runner ?? _run;
 
   Future<String> _out(List<String> args) async {
     final ProcessResult r;
     try {
-      r = await _runner(cliPath, args).timeout(timeout);
+      r = await _runner(cliPath, [if (stateDir != null) ...['--state-dir', stateDir!], ...args]).timeout(timeout);
     } on TimeoutException {
       throw CliFailure('${args.first}: no answer within ${timeout.inSeconds} s');
     } on ProcessException catch (e) {

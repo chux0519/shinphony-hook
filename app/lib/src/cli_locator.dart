@@ -11,18 +11,18 @@ String hookServiceLabel(String stateDir) =>
     'net.potafree.shinphony.agent.${sha256.convert(utf8.encode(stateDir)).toString().substring(0, 12)}';
 
 /// Finds the Hook CLI: SHINPHONY_HOOK_CLI when set, else the binary Hook
-/// names in ~/.shinphony-agent/cli.json, else the binary its service runs
-/// (older Hooks write no cli.json), else the newest managed binary there.
+/// names in `<state dir>/cli.json`, else the binary its service runs (older
+/// Hooks write no cli.json), else the newest managed binary there.
 String? locateHookCli({
   required Map<String, String> env,
-  required String? home,
+  required String? stateDir,
   required bool windows,
   String? Function(String stateDir)? serviceDefinition,
 }) {
   final override = env['SHINPHONY_HOOK_CLI'];
   if (override != null && override.isNotEmpty) return override;
-  if (home == null) return null;
-  final dir = Directory('$home${Platform.pathSeparator}.shinphony-agent');
+  if (stateDir == null) return null;
+  final dir = Directory(stateDir);
   if (!dir.existsSync()) return null;
   final named = _named(File('${dir.path}${Platform.pathSeparator}cli.json'));
   if (named != null) return named;

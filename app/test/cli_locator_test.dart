@@ -19,7 +19,7 @@ void main() {
 
   test('the override wins', () {
     managed('a', DateTime(2026, 12, 1));
-    expect(locateHookCli(env: {'SHINPHONY_HOOK_CLI': '/opt/x/shinphony-hook'}, home: home.path, windows: false),
+    expect(locateHookCli(env: {'SHINPHONY_HOOK_CLI': '/opt/x/shinphony-hook'}, stateDir: '${home.path}/.shinphony-agent', windows: false),
         '/opt/x/shinphony-hook');
   });
 
@@ -27,7 +27,7 @@ void main() {
     managed('a', DateTime(2026, 11, 1));
     final newest = managed('b', DateTime(2026, 12, 1));
     managed('c', DateTime(2026, 10, 1));
-    expect(locateHookCli(env: {}, home: home.path, windows: false), newest.path);
+    expect(locateHookCli(env: {}, stateDir: '${home.path}/.shinphony-agent', windows: false), newest.path);
   });
 
   test('ignores names that are not a managed binary', () {
@@ -35,13 +35,13 @@ void main() {
     File('${dir.path}/shinphony-hook-${'a' * 63}').writeAsStringSync('x');
     File('${dir.path}/shinphony-hook-${'g' * 64}').writeAsStringSync('x');
     File('${dir.path}/state.db').writeAsStringSync('x');
-    expect(locateHookCli(env: {}, home: home.path, windows: false), isNull);
+    expect(locateHookCli(env: {}, stateDir: '${home.path}/.shinphony-agent', windows: false), isNull);
   });
 
   test('windows binaries carry .exe', () {
     managed('a', DateTime(2026, 11, 1));
     final exe = managed('b', DateTime(2026, 12, 1), windows: true);
-    expect(locateHookCli(env: {}, home: home.path, windows: true), exe.path);
+    expect(locateHookCli(env: {}, stateDir: '${home.path}/.shinphony-agent', windows: true), exe.path);
   });
 
   void cliJson(String body) {
@@ -53,13 +53,13 @@ void main() {
     final current = managed('a', DateTime(2026, 11, 1));
     managed('b', DateTime(2026, 12, 1));
     cliJson('{"v":1,"path":"${current.path}"}');
-    expect(locateHookCli(env: {}, home: home.path, windows: false), current.path);
+    expect(locateHookCli(env: {}, stateDir: '${home.path}/.shinphony-agent', windows: false), current.path);
   });
 
   test('the override still beats cli.json', () {
     final current = managed('a', DateTime(2026, 11, 1));
     cliJson('{"v":1,"path":"${current.path}"}');
-    expect(locateHookCli(env: {'SHINPHONY_HOOK_CLI': '/opt/x/shinphony-hook'}, home: home.path, windows: false),
+    expect(locateHookCli(env: {'SHINPHONY_HOOK_CLI': '/opt/x/shinphony-hook'}, stateDir: '${home.path}/.shinphony-agent', windows: false),
         '/opt/x/shinphony-hook');
   });
 
@@ -73,7 +73,7 @@ void main() {
       '{"v":1}',
     ]) {
       cliJson(body);
-      expect(locateHookCli(env: {}, home: home.path, windows: false), newest.path, reason: body);
+      expect(locateHookCli(env: {}, stateDir: '${home.path}/.shinphony-agent', windows: false), newest.path, reason: body);
     }
   });
 
@@ -87,7 +87,7 @@ void main() {
     final plist = '<plist><dict><key>ProgramArguments</key><array><string>${running.path}</string>'
         '<string>--state-dir</string><string>${home.path}/.shinphony-agent</string><string>serve</string></array></dict></plist>';
     String? definition(String stateDir) => stateDir == '${home.path}/.shinphony-agent' ? plist : null;
-    expect(locateHookCli(env: {}, home: home.path, windows: false, serviceDefinition: definition), running.path);
+    expect(locateHookCli(env: {}, stateDir: '${home.path}/.shinphony-agent', windows: false, serviceDefinition: definition), running.path);
   });
 
   test('a service naming a binary that is gone or elsewhere is ignored', () {
@@ -97,7 +97,7 @@ void main() {
       'ExecStart="/tmp/shinphony-hook-${hash('b')}" serve',
       'nothing here',
     ]) {
-      expect(locateHookCli(env: {}, home: home.path, windows: false, serviceDefinition: (_) => text), newest.path,
+      expect(locateHookCli(env: {}, stateDir: '${home.path}/.shinphony-agent', windows: false, serviceDefinition: (_) => text), newest.path,
           reason: text);
     }
   });
@@ -107,11 +107,11 @@ void main() {
     final other = managed('b', DateTime(2026, 12, 1));
     cliJson('{"v":1,"path":"${current.path}"}');
     expect(
-        locateHookCli(env: {}, home: home.path, windows: false, serviceDefinition: (_) => 'ExecStart="${other.path}"'),
+        locateHookCli(env: {}, stateDir: '${home.path}/.shinphony-agent', windows: false, serviceDefinition: (_) => 'ExecStart="${other.path}"'),
         current.path);
   });
 
   test('nothing installed', () {
-    expect(locateHookCli(env: {}, home: home.path, windows: false), isNull);
+    expect(locateHookCli(env: {}, stateDir: '${home.path}/.shinphony-agent', windows: false), isNull);
   });
 }

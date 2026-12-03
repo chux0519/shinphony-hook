@@ -459,3 +459,52 @@ func TestScreenProcessStartOfSelf(t *testing.T) {
 		t.Fatal("start time for a process that does not exist")
 	}
 }
+
+// A state directory reached through a symlink (macOS: /var -> /private/var)
+// is resolved before the private-directory checks, which then run on the
+// real path.
+func TestScreenArmThroughSymlinkedStateDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	real := privateTemp(t)
+	link := filepath.Join(privateTemp(t), "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeScreenOS{installed: true}
+	host := ackFor(`{"v":1,"ok":true}`, nil)
+	f.onLaunch = func(string) { host(filepath.Join(link, "state")) }
+	env := screenTestEnv(t, f)
+	env.stateDir = filepath.Join(link, "state")
+	// The fake host watches the path the CLI was given; through the link it
+	// is the same directory.
+	m := runScreen(t, env, armInput(testScreenToken, testScreenNonce), "arm", "--json")
+	if m["ok"] != true {
+		t.Fatalf("arm through a symlinked state dir = %v", m)
+	}
+	if _, err := os.Stat(filepath.Join(real, "state", "screen-host", "tickets")); err != nil {
+		t.Fatal("tickets not under the resolved directory")
+	}
+}
+
+// A state directory that is still unsafe says so instead of host-off.
+func TestScreenArmUnsafeStateDirSaysStateDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permissions")
+	}
+	state := filepath.Join(privateTemp(t), "state")
+	if err := os.Mkdir(state, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(state, 0755); err != nil { // readable by others
+		t.Fatal(err)
+	}
+	f := &fakeScreenOS{installed: true}
+	env := screenTestEnv(t, f)
+	env.stateDir = state
+	m := runScreen(t, env, armInput(testScreenToken, testScreenNonce), "arm", "--json")
+	if m["ok"] != false || m["reason"] != "state-dir" || f.launched != 0 {
+		t.Fatalf("arm = %v, launched %d", m, f.launched)
+	}
+}
