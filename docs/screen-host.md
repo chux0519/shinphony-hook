@@ -73,6 +73,19 @@ Rewritten atomically on every change:
 `screenConsoleDesktop() string` in `screen_launch_<os>.go`; the process start
 time in `screen_proc_<os>.go`. Linux and other targets report not installed.
 
+### Windows
+
+- App: `shinphony_hook_app.exe`, first found of `<Hook folder>\hook-app\` and
+  `%LOCALAPPDATA%\Programs\Shinphony Hook\` (a regular file; links are not followed).
+- Launch: a process started from an SSH session has no desktop, so the CLI registers
+  the scheduled task `Shinphony Hook App` (this user, interactive token of the signed-in
+  session, limited rights, no trigger, no time limit, one instance) and runs it. When the
+  app already runs, nothing is started: the running host watches the tickets folder. The
+  app keeps itself to one instance per session.
+- Desktop: the console session from WTS (`WTSGetActiveConsoleSessionId`,
+  `WTSSessionInfoEx`): `none` when nobody or another user is signed in there or the
+  session is disconnected, `locked` when its lock state says so, else `active`.
+
 ## `cli.json`: where the current CLI is
 
 `<state>/cli.json` = `{"v":1,"path":"<absolute path of the current binary>"}`,
