@@ -5,7 +5,6 @@ package main
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,8 +16,8 @@ import (
 // the pushes the real run got. Slow-ish (a relay per run): CI runs it without
 // -race, like the generated corpora.
 func TestLabReplayRecorded(t *testing.T) {
-	if _, err := exec.LookPath("node"); err != nil {
-		t.Skip("node is not installed (the relay runs on node)")
+	if _, ok := relayOracle("lab_relay.mjs"); !ok {
+		t.Skip("node or tool/lab_relay.mjs is missing (the relay runs on node)")
 	}
 	dirs, err := labRecordings(filepath.Join("testdata", "lab"))
 	if err != nil {
