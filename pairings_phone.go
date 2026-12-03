@@ -14,8 +14,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 
 	"net.potafree/shinphony/hook/internal/notifier"
@@ -79,6 +82,10 @@ func answerPairings(m notifier.Manager, q *queue, in pairingsInput, now time.Tim
 		return out, pairingsError{"invalid_input", 400}
 	}
 	pairings, err := m.Pairings()
+	if err != nil && neverPaired(m.Directory) {
+		// No credentials directory yet: this computer never paired.
+		pairings, err = nil, nil
+	}
 	if err != nil {
 		return out, pairingsError{"pairings_unavailable", 503}
 	}
@@ -332,4 +339,15 @@ func registerPairings(mux *http.ServeMux, q *queue, m notifier.Manager, wakeInve
 		}
 		json.NewEncoder(w).Encode(a)
 	})
+}
+
+// neverPaired: the credentials directory does not exist (its parent does), so
+// there is nothing to list. Anything else unreadable stays an error.
+func neverPaired(dir string) bool {
+	_, err := os.Lstat(dir)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	_, err = os.Lstat(filepath.Dir(dir))
+	return err == nil
 }

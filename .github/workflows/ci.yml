@@ -33,6 +33,8 @@ jobs:
           fetch-depth: 0
       - name: Scrub tests
         run: python3 tool/test_scrub_public.py
+      - name: install.sh tests
+        run: python3 tool/test_install_bootstrap.py
       - name: Scrub the tree
         run: python3 tool/scrub_public.py .
       - name: Scrub the commit messages
