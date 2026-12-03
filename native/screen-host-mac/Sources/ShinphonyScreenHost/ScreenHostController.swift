@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
 
@@ -53,7 +54,8 @@ public struct ScreenHostEnvironment {
           let source = ScreenCaptureSource()
           source.onGeometry = { rect, size in sink.display = rect; sink.videoSize = size }
           return source
-        }, sink: sink, makeCursor: { MacCursorSource() }, makeCaret: { MacCaretSource() })
+        }, sink: sink, makeCursor: { MacCursorSource() }, makeCaret: { MacCaretSource() },
+        inputBlocked: { IsSecureEventInputEnabled() })
     })
 }
 

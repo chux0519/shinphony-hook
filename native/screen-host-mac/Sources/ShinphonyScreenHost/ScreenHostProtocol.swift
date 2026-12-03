@@ -178,8 +178,8 @@ public enum ScreenHostMessage: Equatable, Sendable {
       p.append(on ? 1 : 0)
     case let .desktopState(state):
       p.append(state.rawValue)
-    case .inputBlocked:
-      break
+    case let .inputBlocked(on):
+      p.append(on ? 1 : 0)
     case let .caret(x, y, w, h, source):
       p.be(x); p.be(y); p.be(w); p.be(h); p.append(source)
     case let .timing(encode, queue, rtt, lowLatency, framesSent, pictures):
@@ -255,6 +255,7 @@ public enum ScreenHostMessage: Equatable, Sendable {
       let bps = try r.u32(), width = try r.u16(), height = try r.u16(), qp = try r.u8()
       m = .stats(ScreenHostStats(targetBitsPerSecond: bps, width: width, height: height, refineMaxQP: qp,
                                  frames: try r.u32(), refines: try r.u32(), bytes: try r.u64()))
+    case 0x8C: m = .inputBlocked(try r.u8() != 0)
     case 0x8E:
       guard let state = ScreenHostDesktopState(rawValue: try r.u8()) else { throw ScreenHostProtocolError.malformed }
       m = .desktopState(state)
