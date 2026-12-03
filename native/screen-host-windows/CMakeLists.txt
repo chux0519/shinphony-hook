@@ -21,3 +21,21 @@ enable_testing()
 add_executable(screen_host_tests tests/test_main.cpp)
 target_link_libraries(screen_host_tests PRIVATE screen_host_core)
 add_test(NAME screen_host_tests COMMAND screen_host_tests)
+
+if(WIN32)
+  # Windows host: capture, convert, encode.
+  add_library(screen_host_win STATIC
+    src/d3d.cpp
+    src/capture_dxgi.cpp
+    src/convert_d3d.cpp
+    src/encoder_mf.cpp
+  )
+  target_include_directories(screen_host_win PUBLIC include)
+  target_link_libraries(screen_host_win PUBLIC screen_host_core d3d11 dxgi mfplat mfuuid strmiids ole32)
+
+  # The bench runs as a GUI-subsystem program so a scheduled task in the
+  # signed-in session shows no console window; it writes its result with --out.
+  add_executable(screen_host_bench WIN32 bench/bench_main.cpp bench/animate.cpp)
+  target_link_libraries(screen_host_bench PRIVATE screen_host_win user32 gdi32 winmm)
+  target_link_options(screen_host_bench PRIVATE /ENTRY:mainCRTStartup)
+endif()

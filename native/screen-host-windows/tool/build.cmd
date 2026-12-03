@@ -1,6 +1,7 @@
 @echo off
 rem Configure, build and test with the newest Visual Studio C++ tools (vswhere).
 setlocal
+set VSLANG=1033
 for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set VSROOT=%%i
 if not defined VSROOT (echo no Visual Studio C++ tools found & exit /b 1)
 call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
