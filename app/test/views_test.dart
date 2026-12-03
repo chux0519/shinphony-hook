@@ -340,4 +340,28 @@ void main() {
     expect(find.textContaining('Last: accepted'), findsOneWidget);
     expect(find.byKey(const Key('retire-$id')), findsOneWidget);
   });
+
+  testWidgets('one Hook version everywhere: Status and Remote screen agree', (t) async {
+    final host = FakeHost()..hostStatus = ScreenStatus.fromHost({
+      'v': 1, 'enabled': false, 'listening': false, 'port': 0,
+      'permissions': {'screen': true, 'input': true}, 'desktop': 'active'});
+    final src = FakeSource(status())
+      ..oldHook = true
+      ..sequence = 2026113001;
+    await pump(t, src, host: host);
+    expect(find.text('hook-v2026113001'), findsOneWidget);
+    await t.tap(find.text('Remote screen'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('installed: hook-v2026113001, needs hook-v2026120301 or later'), findsOneWidget);
+    expect(find.textContaining('0.1.0-test'), findsNothing);
+  });
+
+  testWidgets('one Hook version everywhere: the Update card too', (t) async {
+    final src = FakeSource(status())
+      ..oldHook = true
+      ..sequence = 2026113001;
+    await pump(t, src, tab: 1);
+    expect(find.textContaining('hook-v2026113001'), findsOneWidget);
+    expect(find.textContaining('0.1.0-test'), findsNothing);
+  });
 }

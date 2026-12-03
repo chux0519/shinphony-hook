@@ -37,7 +37,7 @@ class RemoteScreenView extends StatelessWidget {
       return ListView(padding: const EdgeInsets.all(Tok.xl), children: [
         const Text('Remote screen', style: Tok.pageTitle),
         const SizedBox(height: Tok.lg),
-        UpdateHookCard(version: model.version),
+        UpdateHookCard(version: model.hookVersionLabel),
       ]);
     }
     final s = model.screen;
@@ -55,7 +55,8 @@ class RemoteScreenView extends StatelessWidget {
         if (model.screenFromHost && model.screenUnsupported) ...[
           const SizedBox(height: Tok.lg),
           Text(
-            'Your phone can connect once you update Hook on this computer${model.version == null ? '' : ' (installed: ${model.version})'}.',
+            'Your phone can connect once you update Hook on this computer '
+            '(installed: ${model.hookVersionLabel ?? 'unknown'}, needs hook-v$firstScreenRelease or later).',
             style: Tok.secondary.copyWith(color: Tok.warning),
           ),
         ],
