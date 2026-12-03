@@ -112,7 +112,7 @@ func bundleIdentifier(app string) string {
 // finds) in this user's desktop session, or wakes it when it runs; -g keeps
 // it in the background. Opening by path, not by bundle id, never wakes a dev
 // build that carries the same id.
-func launchScreenHost() error {
+func launchScreenHost(stateDir string) error {
 	app, ok := screenHostAppPath()
 	if !ok {
 		return errors.New("hook app not installed")

@@ -101,7 +101,7 @@ func TestLaunchScreenHostRegistersAndRunsTheTask(t *testing.T) {
 	app := filepath.Join(t.TempDir(), screenHostAppExe)
 	os.WriteFile(app, []byte("MZ"), 0o600)
 	calls := stubScreenLaunch(t, []string{app}, false)
-	if err := launchScreenHost(); err != nil {
+	if err := launchScreenHost(""); err != nil {
 		t.Fatal(err)
 	}
 	if len(*calls) != 2 {
@@ -128,7 +128,7 @@ func TestLaunchScreenHostLeavesARunningAppAlone(t *testing.T) {
 	app := filepath.Join(t.TempDir(), screenHostAppExe)
 	os.WriteFile(app, []byte("MZ"), 0o600)
 	calls := stubScreenLaunch(t, []string{app}, true)
-	if err := launchScreenHost(); err != nil {
+	if err := launchScreenHost(""); err != nil {
 		t.Fatal(err)
 	}
 	if len(*calls) != 0 {
@@ -138,14 +138,14 @@ func TestLaunchScreenHostLeavesARunningAppAlone(t *testing.T) {
 
 func TestLaunchScreenHostWithoutAppOrWithFailingSchtasks(t *testing.T) {
 	stubScreenLaunch(t, nil, false)
-	if err := launchScreenHost(); err == nil {
+	if err := launchScreenHost(""); err == nil {
 		t.Fatal("launched without an app")
 	}
 	app := filepath.Join(t.TempDir(), screenHostAppExe)
 	os.WriteFile(app, []byte("MZ"), 0o600)
 	stubScreenLaunch(t, []string{app}, false)
 	screenLaunchRun = func(string, ...string) ([]byte, error) { return []byte("ERROR: denied"), errors.New("exit 1") }
-	if err := launchScreenHost(); err == nil || !strings.Contains(err.Error(), "denied") {
+	if err := launchScreenHost(""); err == nil || !strings.Contains(err.Error(), "denied") {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -183,7 +183,7 @@ func TestLaunchScreenHostLive(t *testing.T) {
 		screenAppCandidates = old
 		exec.Command(filepath.Join(windowsSystemDir(), "schtasks.exe"), "/delete", "/tn", screenHostTaskName, "/f").Run()
 	})
-	if err := launchScreenHost(); err != nil {
+	if err := launchScreenHost(""); err != nil {
 		t.Fatal(err)
 	}
 	marker := app + ".ran"
@@ -203,7 +203,7 @@ func TestLaunchScreenHostLive(t *testing.T) {
 		t.Fatal("running stub not found")
 	}
 	os.Remove(marker)
-	if err := launchScreenHost(); err != nil {
+	if err := launchScreenHost(""); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(time.Second)

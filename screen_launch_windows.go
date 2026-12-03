@@ -68,7 +68,7 @@ func screenHostAppPath() (string, bool) {
 // launchScreenHost starts the Hook App in the signed-in session unless it is
 // already running (a running host watches the tickets folder itself). The task
 // is registered again each time so it always points at the current app.
-func launchScreenHost() error {
+func launchScreenHost(_ string) error {
 	app, ok := screenHostAppPath()
 	if !ok {
 		return errors.New("screen host app not installed")
