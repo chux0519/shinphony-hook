@@ -23,13 +23,17 @@ final class ScreenHostAcceptedTests: XCTestCase {
     let host = ScreenHostSession(
       source: SlowFrameSource(delay: 1.0), sink: FakeInputSink(), authorize: { _ in nil },
       send: { data in lock.lock(); for m in (try? reader.feed(data)) ?? [] { got.append((m, Date())) }; lock.unlock() })
-    let sent = Date()
     host.receive(ScreenHostMessage.hello(version: 1, token: "t", maxWidth: 0, maxHeight: 0).encoded())
-    RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+    func welcomed() -> Date? {
+      lock.lock(); defer { lock.unlock() }
+      return got.first { if case .welcome = $0.0 { true } else { false } }?.1
+    }
+    XCTAssertTrue(eventually { welcomed() != nil }, "Welcome once capture started")
     lock.lock(); let messages = got; lock.unlock()
     XCTAssertEqual(messages.first?.0, .accepted, "\(messages.map(\.0))")
-    if let first = messages.first { XCTAssertLessThan(first.1.timeIntervalSince(sent), 0.3) }
-    XCTAssertTrue(messages.contains { if case .welcome = $0.0 { true } else { false } })
+    if let accepted = messages.first?.1, let welcome = welcomed() {
+      XCTAssertGreaterThan(welcome.timeIntervalSince(accepted), 0.5, "Accepted went out before the slow capture start")
+    }
     host.close()
   }
 
@@ -49,10 +53,9 @@ final class ScreenHostAcceptedTests: XCTestCase {
     host.onClose = { lock.lock(); closed = true; lock.unlock() }
     host.receive(ScreenHostMessage.hello(version: 1, token: "t", maxWidth: 0, maxHeight: 0).encoded())
     host.receive(ScreenHostMessage.ping(42).encoded())
-    RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-    lock.lock(); let early = got; lock.unlock()
-    XCTAssertTrue(early.contains(.pong(42)), "the session queue is not blocked by the capture start: \(early)")
-    RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+    let ponged = eventually(2) { lock.lock(); defer { lock.unlock() }; return got.contains(.pong(42)) }
+    XCTAssertTrue(ponged, "the session queue is not blocked by the 3 s capture start")
+    eventually { lock.lock(); defer { lock.unlock() }; return closed }
     lock.lock(); let late = got; let ended = closed; lock.unlock()
     XCTAssertTrue(late.contains(.bye(reason: .permissionMissing, detail: "screen capture did not start")), "\(late)")
     XCTAssertTrue(ended, "the session is freed for the next client")
