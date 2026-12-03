@@ -11,6 +11,7 @@ import 'src/app.dart';
 import 'src/cli_locator.dart';
 import 'src/hook_cli.dart';
 import 'src/hook_model.dart';
+import 'src/screen_host.dart';
 
 /// How often the window's numbers are refreshed from the CLI.
 const refreshEvery = Duration(seconds: 10);
@@ -20,7 +21,8 @@ Future<void> main() async {
   await windowManager.ensureInitialized();
 
   final cli = locateHookCli(env: Platform.environment, home: platformHome(), windows: Platform.isWindows);
-  final model = HookModel(cli == null ? null : HookCli(cli), macos: Platform.isMacOS);
+  final host = await MethodChannelScreenHost.connect();
+  final model = HookModel(cli == null ? null : HookCli(cli), host: host, macos: Platform.isMacOS);
   unawaited(model.refresh());
   Timer.periodic(refreshEvery, (_) => model.refresh());
 

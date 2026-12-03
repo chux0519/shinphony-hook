@@ -14,6 +14,7 @@ class HookModel extends ChangeNotifier {
   ScreenStatus screen = const ScreenStatus();
   List<Pairing> pairings = const [];
   String? screenError;
+  String? hostError;
   String? pairingsError;
   bool loaded = false;
 
@@ -22,6 +23,13 @@ class HookModel extends ChangeNotifier {
   bool get hookInstalled => source != null;
 
   Future<void> refresh() async {
+    if (host.available) {
+      try {
+        await host.refresh(); // the user may have just granted something
+      } catch (_) {
+        // the CLI status below still tells what is known
+      }
+    }
     final s = source;
     if (s != null) {
       try {
@@ -48,7 +56,14 @@ class HookModel extends ChangeNotifier {
 
   Future<void> setScreenEnabled(bool on) async {
     if (!host.available) return;
-    await host.setEnabled(on);
+    try {
+      await host.setEnabled(on);
+      hostError = null;
+    } catch (e) {
+      hostError = '$e';
+      notifyListeners();
+      return;
+    }
     await refresh();
   }
 }

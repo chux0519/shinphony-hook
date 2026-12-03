@@ -45,6 +45,10 @@ class RemoteScreenView extends StatelessWidget {
           const SizedBox(height: Tok.lg),
           Text('Could not read the screen status: ${model.screenError}', style: Tok.secondary.copyWith(color: Tok.danger)),
         ],
+        if (model.hostError != null) ...[
+          const SizedBox(height: Tok.lg),
+          Text('The screen host did not switch: ${model.hostError}', style: Tok.secondary.copyWith(color: Tok.danger)),
+        ],
         const SizedBox(height: Tok.lg),
         TokCard(
           child: Row(children: [
