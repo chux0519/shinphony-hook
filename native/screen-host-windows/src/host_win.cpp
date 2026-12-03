@@ -142,7 +142,7 @@ void ScreenHost::Apply(bool enabled, bool remember) {
     enabled_ = enabled;
     if (enabled && !server_) {
       server_ = std::make_unique<ScreenServer>(
-          options_.server, &gate_, WindowsSessionDeps(options_.codec),
+          options_.server, &gate_, options_.sessionDeps ? options_.sessionDeps : WindowsSessionDeps(options_.codec),
           [this] {
             std::lock_guard<std::mutex> l(mu_);
             return desktop_ == "active" ? DesktopState::kActive : CurrentDesktopState();
@@ -154,6 +154,10 @@ void ScreenHost::Apply(bool enabled, bool remember) {
             }
             WriteStatus();
           });
+      server_->SetSessionChanged([this](bool open) {
+        session_ = open;
+        WriteStatus();
+      });
       if (!server_->Start()) server_.reset();
     } else if (!enabled && server_) {
       stopping = std::move(server_);
@@ -188,6 +192,7 @@ HostStatus ScreenHost::Status() {
   s.listening = server_ != nullptr && server_->port() != 0;
   s.port = s.listening ? server_->port() : 0;
   s.desktop = desktop_;
+  s.session = session_;
   return s;
 }
 
@@ -196,10 +201,10 @@ std::string ScreenHost::StatusJson() {
   char buf[512];
   std::snprintf(buf, sizeof buf,
                 "{\"v\":1,\"pid\":%lld,\"startedAt\":%lld,\"enabled\":%s,\"listening\":%s,\"port\":%d,"
-                "\"permissions\":{\"screen\":%s,\"input\":%s},\"desktop\":\"%s\"}",
+                "\"permissions\":{\"screen\":%s,\"input\":%s},\"desktop\":\"%s\",\"session\":%s}",
                 static_cast<long long>(s.pid), static_cast<long long>(s.startedAtMs), s.enabled ? "true" : "false",
                 s.listening ? "true" : "false", s.port, s.screenPermission ? "true" : "false",
-                s.inputPermission ? "true" : "false", s.desktop.c_str());
+                s.inputPermission ? "true" : "false", s.desktop.c_str(), s.session ? "true" : "false");
   return buf;
 }
 

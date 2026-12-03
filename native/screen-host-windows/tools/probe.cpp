@@ -151,6 +151,7 @@ int wmain(int argc, wchar_t** argv) {
   std::vector<double> pongMs;
   std::string lastTiming = "null";
   int cursorX = -1, cursorY = -1;
+  int inputBlocked = -1;  // the last InputBlocked (0x8C), -1 none
   int inputState = 0;  // 0 waiting for a first Cursor, 1 moved to centre, 2 moved back, 3 done
   int origX = -1, origY = -1;
   double inputMoveMs = -1, inputBackMs = -1, inputSentAt = 0;
@@ -235,6 +236,10 @@ int wmain(int argc, wchar_t** argv) {
                              std::chrono::steady_clock::now().time_since_epoch()).count();
         pongMs.push_back((static_cast<double>(now) - static_cast<double>(U64(pl, 0))) / 1000.0);
       }
+      if (type == 0x8C && pl.size() == 1) {
+        inputBlocked = pl[0];
+        logLine("t=" + std::to_string(at / 1000.0) + " InputBlocked " + std::to_string(pl[0]));
+      }
       if (type == 0x8E && !pl.empty()) {
         lastDesktop = pl[0];
         logLine("t=" + std::to_string(at / 1000.0) + " DesktopState " + std::to_string(pl[0]));
@@ -311,8 +316,8 @@ int wmain(int argc, wchar_t** argv) {
   if (!pongMs.empty()) pongAvg /= pongMs.size();
   std::printf("{\"ok\":true,\"armMs\":%.1f,\"port\":%d,\"acceptedMs\":%.1f,\"firstFrameMs\":%.1f,\"width\":%d,"
               "\"height\":%d,\"codec\":%d,\"frames\":%d,\"keyframes\":%d,\"fps\":%.1f,\"mbps\":%.2f,\"pongMs\":%.2f,"
-              "\"desktopState\":%d,\"bye\":%d,\"targetMbps\":%.2f,\"input\":{\"done\":%s,\"toCentreMs\":%.1f,\"backMs\":%.1f,\"state\":%d,\"cursor\":[%d,%d],\"from\":[%d,%d]},\"pongs\":[%s],\"timing\":%s,\"types\":{%s}}\n",
+              "\"desktopState\":%d,\"bye\":%d,\"targetMbps\":%.2f,\"inputBlocked\":%d,\"input\":{\"done\":%s,\"toCentreMs\":%.1f,\"backMs\":%.1f,\"state\":%d,\"cursor\":[%d,%d],\"from\":[%d,%d]},\"pongs\":[%s],\"timing\":%s,\"types\":{%s}}\n",
               armMs, port, acceptedMs, firstFrameMs, width, height, codec, frames, keyframes, frames / secs,
-              videoBytes * 8 / secs / 1e6, pongAvg, lastDesktop, byeReason, lastTargetBps / 1e6, inputState == 3 ? "true" : "false", inputMoveMs, inputBackMs, inputState, cursorX, cursorY, origX, origY, pongList.c_str(), lastTiming.c_str(), types.c_str());
+              videoBytes * 8 / secs / 1e6, pongAvg, lastDesktop, byeReason, lastTargetBps / 1e6, inputBlocked, inputState == 3 ? "true" : "false", inputMoveMs, inputBackMs, inputState, cursorX, cursorY, origX, origY, pongList.c_str(), lastTiming.c_str(), types.c_str());
   return 0;
 }

@@ -286,6 +286,8 @@ Bytes Caret(uint16_t x, uint16_t y, uint16_t width, uint16_t height, uint8_t sou
   return Writer(0x8D).u16(x).u16(y).u16(width).u16(height).u8(source).done();
 }
 
+Bytes InputBlocked(bool blocked) { return Writer(0x8C).u8(blocked ? 1 : 0).done(); }
+
 Bytes DesktopState(DesktopStateValue state) { return Writer(0x8E).u8(static_cast<uint8_t>(state)).done(); }
 
 Bytes Bye(ByeReason reason, const std::string& detail) {

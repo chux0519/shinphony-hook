@@ -5,6 +5,10 @@
 
 namespace shs {
 
+bool InjectionBlocked(bool foregroundTokenReadable, uint32_t foregroundIntegrity, uint32_t ownIntegrity) {
+  return !foregroundTokenReadable || foregroundIntegrity > ownIntegrity;
+}
+
 DesktopState DesktopFrom(bool sessionLocked, bool inputDesktopIsDefault) {
   if (sessionLocked) return DesktopState::kLocked;
   return inputDesktopIsDefault ? DesktopState::kActive : DesktopState::kSecure;
@@ -253,6 +257,12 @@ void Session::OnDesktop(DesktopState state, int64_t now) {
   } else {
     StartVideo(now);  // locked at Hello: the first capture starts now
   }
+}
+
+void Session::OnInputBlocked(bool blocked) {
+  if (closed_ || desktop_ != DesktopState::kActive || blocked == inputBlocked_) return;
+  inputBlocked_ = blocked;
+  Send(proto::InputBlocked(blocked));
 }
 
 void Session::SendStatsIfChanged(int64_t now, bool force) {

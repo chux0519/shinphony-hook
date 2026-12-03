@@ -36,14 +36,15 @@ class SessionRunner : public std::enable_shared_from_this<SessionRunner> {
  public:
   SessionRunner(SOCKET s, proto::Reader reader, std::vector<proto::ClientMessage> early, proto::Hello hello,
                 DesktopState desktop, std::function<void(DesktopState)> desktopChanged,
-                std::function<DesktopState()> desktopNow)
+                std::function<DesktopState()> desktopNow, std::function<void()> onEnd)
       : socket_(s),
         reader_(std::move(reader)),
         early_(std::move(early)),
         hello_(std::move(hello)),
         desktop_(desktop),
         desktopChanged_(std::move(desktopChanged)),
-        desktopNow_(std::move(desktopNow)) {}
+        desktopNow_(std::move(desktopNow)),
+        onEnd_(std::move(onEnd)) {}
 
   ~SessionRunner() { Join(); }
 
@@ -70,6 +71,9 @@ class SessionRunner : public std::enable_shared_from_this<SessionRunner> {
     };
     ev.desktop = [weak](DesktopState d) {
       if (auto self = weak.lock()) self->Post([self, d] { self->session_->OnDesktop(d, NowMicros()); });
+    };
+    ev.inputBlocked = [weak](bool blocked) {
+      if (auto self = weak.lock()) self->Post([self, blocked] { self->session_->OnInputBlocked(blocked); });
     };
     deps_ = makeDeps(ev);
     Session::Ports ports;
@@ -199,6 +203,7 @@ class SessionRunner : public std::enable_shared_from_this<SessionRunner> {
     shutdown(socket_, SD_BOTH);
     closesocket(socket_);
     done_ = true;
+    if (onEnd_) onEnd_();
   }
 
   SOCKET socket_;
@@ -208,6 +213,7 @@ class SessionRunner : public std::enable_shared_from_this<SessionRunner> {
   DesktopState desktop_;
   std::function<void(DesktopState)> desktopChanged_;
   std::function<DesktopState()> desktopNow_;
+  std::function<void()> onEnd_;
   SessionDeps deps_;
   std::unique_ptr<Session> session_;
 
@@ -360,7 +366,11 @@ void ScreenServer::PreAuth(SOCKET s) {
       std::vector<proto::ClientMessage> early(std::make_move_iterator(msgs.begin() + 1),
                                               std::make_move_iterator(msgs.end()));
       session_ = std::make_shared<SessionRunner>(s, std::move(reader), std::move(early), *hello,
-                                                 desktop_ ? desktop_() : DesktopState::kActive, desktopChanged_, desktop_);
+                                                 desktop_ ? desktop_() : DesktopState::kActive, desktopChanged_, desktop_,
+                                                 [this] {
+                                                   if (sessionChanged_) sessionChanged_(false);
+                                                 });
+      if (sessionChanged_) sessionChanged_(true);
       session_->Start(makeDeps_);
     }
     pendingSockets_.erase(std::remove(pendingSockets_.begin(), pendingSockets_.end(), s), pendingSockets_.end());

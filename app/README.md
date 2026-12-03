@@ -156,6 +156,10 @@ value via `reg.exe`) and Linux (XDG autostart entry
 
 ## Tools
 
-- `tool/make_tray_icons.swift`, `tool/png_to_ico.py`: the tray glyphs in
-  `assets/tray/`.
+- `tool/make_icons.sh` (macOS): every app and tray icon from the source
+  `assets/icon/app_icon_1024.png` - the macOS AppIcon set (tile with margin),
+  `windows/runner/resources/app_icon.ico`, `assets/icon/app_icon_256.png`
+  (Linux window icon), `assets/tray/tray.png` / `tray.ico`, and the menu bar
+  template drawn by `tool/make_tray_icons.swift`. `tool/png_to_ico.py` writes
+  the .ico files (`python3 tool/test_png_to_ico.py` tests it).
 - `tool/package_macos.sh`, `tool/test_package_macos.sh`: see above.
