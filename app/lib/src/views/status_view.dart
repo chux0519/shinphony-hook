@@ -122,7 +122,13 @@ class StatusView extends StatelessWidget {
         else if (model.pairingsError != null)
           Text('Could not read pairings: ${model.pairingsError}', style: Tok.secondary.copyWith(color: Tok.danger))
         else if (model.pairings.isEmpty)
-          const TokCard(child: Text('No phone is paired yet. Pair from the Shinphony app.', style: Tok.secondary))
+          const TokCard(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('No phones paired yet', style: Tok.body),
+              SizedBox(height: Tok.xs),
+              Text('To pair, on your phone open Shinphony app > this computer > Notifications.', style: Tok.secondary),
+            ]),
+          )
         else
           TokCard(
             child: Column(children: [

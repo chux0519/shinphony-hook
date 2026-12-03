@@ -364,4 +364,11 @@ void main() {
     expect(find.textContaining('hook-v2026113001'), findsOneWidget);
     expect(find.textContaining('0.1.0-test'), findsNothing);
   });
+
+  testWidgets('never paired: a calm empty state with how to pair', (t) async {
+    await pump(t, FakeSource(status(), []));
+    expect(find.text('No phones paired yet'), findsOneWidget);
+    expect(find.textContaining('Shinphony app > this computer > Notifications'), findsOneWidget);
+    expect(find.textContaining('Could not'), findsNothing);
+  });
 }
