@@ -20,7 +20,7 @@ const screenHostTaskName = `Shinphony Hook App`
 // screenHostTaskXML is the task definition: run exe as userID with the
 // interactive token of the signed-in session, limited rights, no trigger (start
 // at sign-in is the app's own opt-in), no time limit, one instance.
-func screenHostTaskXML(exe, userID string) string {
+func screenHostTaskXML(exe, userID, stateDir string) string {
 	esc := html.EscapeString
 	dir := exe
 	if i := strings.LastIndexAny(exe, `\/`); i > 0 {
@@ -55,11 +55,29 @@ func screenHostTaskXML(exe, userID string) string {
   <Actions Context="Author">
     <Exec>
       <Command>` + esc(exe) + `</Command>
+      <Arguments>` + esc(screenHostTaskArguments(stateDir)) + `</Arguments>
       <WorkingDirectory>` + esc(dir) + `</WorkingDirectory>
     </Exec>
   </Actions>
 </Task>
 `
+}
+
+// screenHostTaskArguments: the app starts in the background (a phone's
+// request opens no window) with the CLI's state folder, when that is an
+// absolute Windows path that quotes safely on a command line.
+func screenHostTaskArguments(stateDir string) string {
+	const base = "--background"
+	abs := len(stateDir) >= 3 && stateDir[1] == ':' && stateDir[2] == '\\' &&
+		((stateDir[0] >= 'A' && stateDir[0] <= 'Z') || (stateDir[0] >= 'a' && stateDir[0] <= 'z'))
+	if !abs || strings.ContainsAny(stateDir, "\"\r\n") {
+		return base
+	}
+	dir := strings.TrimRight(stateDir, `\`)
+	if len(dir) == 2 { // a drive root: "C:\\" ends as C:\ after command-line parsing
+		dir += `\\`
+	}
+	return base + ` --state-dir "` + dir + `"`
 }
 
 // screenHostTaskFile encodes the XML as schtasks /xml reads it: UTF-16LE
