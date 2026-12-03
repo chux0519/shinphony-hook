@@ -5,6 +5,7 @@ import XCTest
 /// status file the CLI reads (docs/screen-protocol.md › Handoff).
 final class ScreenHostControllerTests: XCTestCase {
   private final class FakeServer: ScreenHostServing {
+    var hasSession = false
     var started = 0, stopped = 0
     var armed: [(String, String)] = []
     var nonces: Set<String> = []
@@ -158,6 +159,22 @@ final class ScreenHostControllerTests: XCTestCase {
                    "a quit host leaves no status behind")
     let leftovers = try FileManager.default.contentsOfDirectory(atPath: state.appendingPathComponent("screen-host").path)
     XCTAssertEqual(leftovers, ["tickets"], "no temp files")
+  }
+
+  func testStatusSaysWhileAClientSessionIsOpen() throws {
+    let c = controller()
+    c.start()
+    defer { c.shutdown() }
+    c.setEnabled(true)
+    XCTAssertEqual(try status()["session"] as? Bool, false)
+    server.hasSession = true
+    server.onStateChange?("session")
+    XCTAssertTrue(eventually { (try? self.status()["session"] as? Bool) == true }, "rewritten when a session starts")
+    server.hasSession = false
+    server.onStateChange?("idle")
+    XCTAssertTrue(eventually { (try? self.status()["session"] as? Bool) == false }, "and when it ends")
+    c.setEnabled(false)
+    XCTAssertEqual(try status()["session"] as? Bool, false)
   }
 
   func testProcessStartTimeComesFromTheKernel() throws {

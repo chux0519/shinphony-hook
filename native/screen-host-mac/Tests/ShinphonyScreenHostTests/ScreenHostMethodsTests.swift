@@ -71,7 +71,8 @@ final class ScreenHostMethodsTests: XCTestCase {
   func testRefreshAnswersTheStatusFileSchema() throws {
     let (m, _) = methods()
     let s = status(m.call("refresh", arguments: nil))
-    XCTAssertEqual(Set(s.keys), ["v", "pid", "startedAt", "enabled", "listening", "port", "permissions", "desktop"])
+    XCTAssertEqual(Set(s.keys), ["v", "pid", "startedAt", "enabled", "listening", "port", "permissions", "desktop",
+                                  "session"])
     XCTAssertEqual(s["v"] as? Int, 1)
     XCTAssertEqual(s["pid"] as? Int, Int(getpid()))
     XCTAssertEqual(s["permissions"] as? [String: Bool], ["screen": true, "input": false])

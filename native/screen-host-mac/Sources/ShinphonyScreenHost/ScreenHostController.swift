@@ -7,6 +7,8 @@ import Foundation
 /// in tests.
 public protocol ScreenHostServing: AnyObject {
   var listeningPort: Int { get }
+  /// An authenticated client session is open.
+  var hasSession: Bool { get }
   var onStateChange: ((String) -> Void)? { get set }
   func start()
   func stop()
@@ -17,6 +19,7 @@ public protocol ScreenHostServing: AnyObject {
 
 public extension ScreenHostServing {
   func setDesktop(_ state: ScreenHostDesktopState) {}
+  var hasSession: Bool { false }
 }
 
 extension ScreenHostServer: ScreenHostServing {}
@@ -199,6 +202,7 @@ public final class ScreenHostController {
       "port": port,
       "permissions": ["screen": environment.screenRecording(), "input": environment.accessibility()],
       "desktop": locked ? "locked" : "active",
+      "session": server?.hasSession ?? false,
     ]
     guard running else { return fields }
     status.write(fields)
