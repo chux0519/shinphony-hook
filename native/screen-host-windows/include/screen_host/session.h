@@ -90,8 +90,10 @@ class Session {
 
   explicit Session(Ports ports);
 
-  // After the server accepted the Hello (and sent Accepted).
-  void Begin(const proto::Hello& hello, DesktopState desktop, int64_t nowMicros);
+  // After the server accepted the Hello (and sent Accepted). early: messages
+  // that came with the Hello; their Settings apply before the first capture.
+  void Begin(const proto::Hello& hello, DesktopState desktop, int64_t nowMicros,
+             const std::vector<proto::ClientMessage>& early = {});
   void OnMessage(const proto::ClientMessage& message, int64_t nowMicros);
   void OnFrame(const EncodedUnit& unit, int64_t nowMicros);
   // A changed picture was captured; changedShare = changed rows / all rows.
@@ -112,6 +114,7 @@ class Session {
   DesktopState desktop() const { return desktop_; }
 
  private:
+  void BeginVideo(const proto::Hello& hello, DesktopState desktop, int64_t nowMicros);
   void StartVideo(int64_t now);
   // encodedMicros: for a video frame, when it was encoded (encoded->sent).
   void Send(proto::Bytes bytes, int64_t encodedMicros = -1);

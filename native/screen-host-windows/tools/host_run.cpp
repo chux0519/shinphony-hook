@@ -9,16 +9,19 @@
 #include <string>
 
 #include "screen_host/host_win.h"
+#include "screen_host/pipeline_win.h"
 
 int wmain(int argc, wchar_t** argv) {
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   std::wstring stateDir;
   int seconds = 0;
+  std::wstring statsPath;  // per-stage pipeline counters, rewritten every second
   shs::ScreenHost::Options o;
   for (int i = 1; i < argc; ++i) {
     const std::wstring a = argv[i];
     if (a == L"--state-dir" && i + 1 < argc) stateDir = argv[++i];
     else if (a == L"--seconds" && i + 1 < argc) seconds = _wtoi(argv[++i]);
+    else if (a == L"--stats" && i + 1 < argc) statsPath = argv[++i];
     else if (a == L"--codec" && i + 1 < argc) {
       const std::wstring c = argv[++i];
       o.codec = c == L"hevc" ? shs::CodecPreference::kHevc
@@ -42,10 +45,18 @@ int wmain(int argc, wchar_t** argv) {
   o.stateDir = stateDir;
   shs::ScreenHost host(o);
   if (!host.Start(true)) return 1;
-  if (seconds > 0) {
-    Sleep(static_cast<DWORD>(seconds) * 1000);
-  } else {
-    for (;;) Sleep(INFINITE);
+  for (int elapsed = 0; seconds <= 0 || elapsed < seconds; ++elapsed) {
+    Sleep(1000);
+    if (statsPath.empty()) continue;
+    const auto& c = shs::GlobalPipelineCounters();
+    char line[512];
+    snprintf(line, sizeof line,
+             "{\"acquired\":%lld,\"pictures\":%lld,\"heldBack\":%lld,\"encoded\":%lld,\"encoderBusy\":%lld,"
+             "\"outputs\":%lld,\"acquireWaitUs\":%lld,\"convertUs\":%lld,\"encodeWaitUs\":%lld,\"encodeUs\":%lld}\n",
+             (long long)c.acquired, (long long)c.pictures, (long long)c.heldBack, (long long)c.encoded,
+             (long long)c.encoderBusy, (long long)c.outputs, (long long)c.acquireWaitMicros,
+             (long long)c.convertMicros, (long long)c.encodeWaitMicros, (long long)c.encodeMicros);
+    std::ofstream(statsPath, std::ios::binary | std::ios::trunc) << line;
   }
   host.Stop();
   if (single) CloseHandle(single);
