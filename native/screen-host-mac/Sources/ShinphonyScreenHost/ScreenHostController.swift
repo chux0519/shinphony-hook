@@ -180,15 +180,17 @@ public final class ScreenHostController {
     refresh()
   }
 
-  /// Rewrites the status (permissions or the lock state may have changed).
-  public func refresh() {
+  /// Rewrites the status (permissions or the lock state may have changed)
+  /// and returns it: the status.json schema, also when no state dir exists,
+  /// so the app's own view reads its host from here and not from the CLI.
+  @discardableResult
+  public func refresh() -> [String: Any] {
     lock.lock()
     defer { lock.unlock() }
-    guard running else { return }
     let locked = environment.locked()
     server?.setDesktop(locked ? .locked : .active)
     let port = server?.listeningPort ?? 0
-    status.write([
+    let fields: [String: Any] = [
       "v": 1,
       "pid": Int(getpid()),
       "startedAt": startedAt,
@@ -197,8 +199,11 @@ public final class ScreenHostController {
       "port": port,
       "permissions": ["screen": environment.screenRecording(), "input": environment.accessibility()],
       "desktop": locked ? "locked" : "active",
-    ])
+    ]
+    guard running else { return fields }
+    status.write(fields)
     onChange?()
+    return fields
   }
 
   /// The answer to a ticket: refused while the switch is off, Screen

@@ -4,7 +4,18 @@ import Foundation
 /// The Hook App's method channel (`net.potafree.shinphony.hook/screen-host`)
 /// without Flutter: the runner forwards each call here and maps the result.
 public final class ScreenHostMethods {
-  public enum Result: Equatable { case ok, notImplemented, badArguments }
+  public enum Result: Equatable {
+    case notImplemented, badArguments
+    /// The host's status after the call (the status.json schema).
+    case status([String: Any])
+    public static func == (a: Result, b: Result) -> Bool {
+      switch (a, b) {
+      case (.notImplemented, .notImplemented), (.badArguments, .badArguments): return true
+      case let (.status(x), .status(y)): return NSDictionary(dictionary: x) == NSDictionary(dictionary: y)
+      default: return false
+      }
+    }
+  }
 
   private let controller: ScreenHostController
   private let requestScreenRecording: () -> Void
@@ -19,6 +30,7 @@ public final class ScreenHostMethods {
   }
 
   /// `setEnabled` (a bool), `refresh`, and the two permission requests,
+  /// each answered with the host's status,
   /// which run only on their own call (the user's button in the app).
   public func call(_ method: String, arguments: Any?) -> Result {
     switch method {
@@ -26,17 +38,15 @@ public final class ScreenHostMethods {
       guard let on = arguments as? NSNumber, CFGetTypeID(on) == CFBooleanGetTypeID() else { return .badArguments }
       controller.setEnabled(on.boolValue)
     case "refresh":
-      controller.refresh()
+      break
     case "requestScreenRecording":
       requestScreenRecording()
-      controller.refresh()
     case "requestAccessibility":
       requestAccessibility()
-      controller.refresh()
     default:
       return .notImplemented
     }
-    return .ok
+    return .status(controller.refresh())
   }
 
   /// The Hook state dir: an absolute `SHINPHONY_HOOK_STATE_DIR`, else the
