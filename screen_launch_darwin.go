@@ -108,12 +108,18 @@ func bundleIdentifier(app string) string {
 	return id
 }
 
-// launchScreenHost starts the Hook App in this user's desktop session, or
-// wakes it when it runs; -g keeps it in the background.
+// launchScreenHost starts the installed Hook App (the one screenHostAppPath
+// finds) in this user's desktop session, or wakes it when it runs; -g keeps
+// it in the background. Opening by path, not by bundle id, never wakes a dev
+// build that carries the same id.
 func launchScreenHost() error {
-	out, err := screenLaunchRun("/usr/bin/open", "-g", "-b", screenHostBundleID)
+	app, ok := screenHostAppPath()
+	if !ok {
+		return errors.New("hook app not installed")
+	}
+	out, err := screenLaunchRun("/usr/bin/open", "-g", "-a", app)
 	if err != nil {
-		return fmt.Errorf("open %s: %v: %s", screenHostBundleID, err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("open %s: %v: %s", app, err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
