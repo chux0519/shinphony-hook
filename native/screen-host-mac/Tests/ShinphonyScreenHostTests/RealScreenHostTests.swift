@@ -301,7 +301,7 @@ final class RealScreenHostTests: XCTestCase {
   }
 
   /// Opt-in (SHINPHONY_SH_REAL_TEXT = the bench text window's directory, see
-  /// tool/remote_screen_bench_text.swift): types one Text message into the
+  /// Bench/bench_text.swift): types one Text message into the
   /// bench's own window and compares what arrived. Refuses unless the console
   /// has been idle for 20 s and the bench window is key and active.
   func testScreenHostRealTypesUnicode() throws {

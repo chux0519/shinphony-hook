@@ -1,6 +1,6 @@
 import Foundation
 
-/// Engine C pacing for slow links (docs/screen-protocol.md › Rate): at most
+/// Engine C pacing for slow links (docs/screen-protocol.md › Host behaviour): at most
 /// [maxFps], no new frame while more than a quarter second of video at the
 /// current bitrate is still queued in the transport, and a bitrate between
 /// the floor and the ceiling that backs off while the link is behind and
