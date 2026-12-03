@@ -3,7 +3,13 @@ project(screen_host_windows LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+# On its own: static runtime and the tests and tools. Inside the Hook App's
+# Windows runner (add_subdirectory) it follows the app's runtime and builds
+# only the libraries.
+if(PROJECT_IS_TOP_LEVEL)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+option(SCREEN_HOST_BUILD_TOOLS "Build the tests, bench and tools" ${PROJECT_IS_TOP_LEVEL})
 
 if(MSVC)
   add_compile_options(/W4 /permissive- /utf-8 /EHsc)
@@ -22,10 +28,12 @@ add_library(screen_host_core STATIC
 )
 target_include_directories(screen_host_core PUBLIC include)
 
+if(SCREEN_HOST_BUILD_TOOLS)
 enable_testing()
 add_executable(screen_host_tests tests/runner.cpp tests/test_main.cpp tests/test_protocol.cpp tests/test_ticket.cpp tests/test_input.cpp tests/test_rate.cpp tests/test_session.cpp)
 target_link_libraries(screen_host_tests PRIVATE screen_host_core)
 add_test(NAME screen_host_tests COMMAND screen_host_tests)
+endif()
 
 if(WIN32)
   # Windows host: capture, convert, encode.
@@ -44,6 +52,7 @@ if(WIN32)
   target_include_directories(screen_host_win PUBLIC include)
   target_link_libraries(screen_host_win PUBLIC screen_host_core d3d11 dxgi mfplat mfuuid strmiids ole32 advapi32 user32 ws2_32 windowscodecs wtsapi32 bcrypt)
 
+  if(SCREEN_HOST_BUILD_TOOLS)
   # The bench runs as a GUI-subsystem program so a scheduled task in the
   # signed-in session shows no console window; it writes its result with --out.
   add_executable(screen_host_bench WIN32 bench/bench_main.cpp bench/animate.cpp)
@@ -61,4 +70,5 @@ if(WIN32)
   target_sources(screen_host_tests PRIVATE tests/test_ticket_watcher_win.cpp tests/test_input_win.cpp tests/test_server_win.cpp tests/test_cursor.cpp
     tests/test_host_win.cpp)
   target_link_libraries(screen_host_tests PRIVATE screen_host_win advapi32)
+  endif()
 endif()

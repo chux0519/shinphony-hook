@@ -111,3 +111,55 @@ TEST(HostOffRefusesAndRemembersTheNonce) {
 }
 
 }  // namespace
+
+namespace {
+
+TEST(HostStateDirResolution) {
+  using shs::ResolveStateDir;
+  // --state-dir (absolute) wins, then SHINPHONY_HOOK_STATE_DIR (absolute), then the CLI's default.
+  CHECK(ResolveStateDir({"app.exe", "--state-dir", "C:\\s"}, L"D:\\env", L"C:\\Users\\someone") == L"C:\\s");
+  CHECK(ResolveStateDir({"app.exe", "--background"}, L"D:\\env", L"C:\\Users\\someone") == L"D:\\env");
+  CHECK(ResolveStateDir({"app.exe"}, L"", L"C:\\Users\\someone") == L"C:\\Users\\someone\\.shinphony-agent");
+  // Relative values are ignored.
+  CHECK(ResolveStateDir({"app.exe", "--state-dir", "rel"}, L"rel2", L"C:\\Users\\someone") ==
+        L"C:\\Users\\someone\\.shinphony-agent");
+  // A trailing value-less flag is ignored; UTF-8 arguments become UTF-16.
+  CHECK(ResolveStateDir({"app.exe", "--state-dir"}, L"", L"C:\\h") == L"C:\\h\\.shinphony-agent");
+  CHECK(ResolveStateDir({"app.exe", "--state-dir", "C:\\\xE6\x97\xA5"}, L"", L"C:\\h") == L"C:\\\x65E5");
+  CHECK(ResolveStateDir({}, L"", L"").empty());
+}
+
+TEST(HostRemembersTheSwitch) {
+  const fs::path state = TempState();
+  CHECK(!shs::ReadSavedSwitch(state.wstring()));  // never set: off
+  {
+    shs::ScreenHost host(TestOptions(state));
+    CHECK(host.Start(false));
+    host.SetEnabled(true);
+    host.Stop();  // stopping the app is not switching off
+  }
+  CHECK(shs::ReadSavedSwitch(state.wstring()));
+  CHECK(shs::IsPrivateObject((state / "screen-host" / "switch.json").wstring(), false));
+  {
+    shs::ScreenHost host(TestOptions(state));
+    CHECK(host.Start(shs::ReadSavedSwitch(state.wstring())));
+    CHECK(host.enabled());
+    host.SetEnabled(false);
+  }
+  CHECK(!shs::ReadSavedSwitch(state.wstring()));
+  fs::remove_all(state);
+}
+
+TEST(HostStatusFields) {
+  const fs::path state = TempState();
+  shs::ScreenHost host(TestOptions(state));
+  CHECK(host.Start(true));
+  const shs::HostStatus s = host.Status();
+  CHECK(s.pid == static_cast<int64_t>(GetCurrentProcessId()));
+  CHECK(s.enabled && s.listening && s.port >= 47390 && s.port <= 47399);
+  CHECK(s.screenPermission && s.inputPermission && s.desktop == "active" && s.startedAtMs > 0);
+  host.Stop();
+  fs::remove_all(state);
+}
+
+}  // namespace
