@@ -172,6 +172,11 @@ public final class ScreenHostSession {
   private var authenticated = false
   private var closed = false
 
+  /// Seconds the desktop may stay locked before the session ends.
+  public var lockedTimeout: TimeInterval = 600
+
+  public func setDesktop(_ state: ScreenHostDesktopState) {}
+
   /// Called once when the session ends (bye sent or input closed).
   public var onClose: (() -> Void)?
 

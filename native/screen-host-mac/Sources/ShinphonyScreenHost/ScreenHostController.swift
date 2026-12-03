@@ -13,6 +13,10 @@ public protocol ScreenHostServing: AnyObject {
   func arm(token: String, nonce: String) -> Bool
 }
 
+public extension ScreenHostServing {
+  func setDesktop(_ state: ScreenHostDesktopState) {}
+}
+
 extension ScreenHostServer: ScreenHostServing {}
 
 /// What the controller asks the system; tests replace every call.

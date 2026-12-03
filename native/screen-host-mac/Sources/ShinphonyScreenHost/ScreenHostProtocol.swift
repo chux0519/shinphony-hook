@@ -8,6 +8,10 @@ public enum ScreenHostCodec: UInt8, Sendable {
   case h264 = 2
 }
 
+public enum ScreenHostDesktopState: UInt8, Sendable {
+  case active = 0, locked = 1, secure = 2
+}
+
 public enum ScreenHostByeReason: UInt8, Sendable {
   case auth = 1, busy = 2, hostStopped = 3, protocolError = 4, permissionMissing = 5
 }
@@ -87,6 +91,7 @@ public enum ScreenHostMessage: Equatable, Sendable {
   case caret(x: UInt16, y: UInt16, width: UInt16, height: UInt16, source: UInt8)
   case timing(captureToEncodedMicros: UInt32, encodedToSentMicros: UInt32, rttMillis: UInt16, lowLatency: Bool,
               framesSent: UInt32, pictures: UInt32)
+  case desktopState(ScreenHostDesktopState)
   case bye(reason: ScreenHostByeReason, detail: String)
 
   public static let version: UInt16 = 1
@@ -123,6 +128,7 @@ public enum ScreenHostMessage: Equatable, Sendable {
     case .timing: 0x8A
     case .region: 0x8B
     case .caret: 0x8D
+    case .desktopState: 0x8E
     case .bye: 0x8F
     }
   }
@@ -141,7 +147,7 @@ public enum ScreenHostMessage: Equatable, Sendable {
       p.be(keysym); p.append(down ? 1 : 0)
     case let .clipboard(text), let .hostClipboard(text), let .text(text):
       p.append(Data(text.utf8))
-    case .keyframeRequest, .accepted, .pause, .resume:
+    case .keyframeRequest, .accepted, .pause, .resume, .desktopState:
       break
     case let .settings(preset, maxBitsPerSecond, maxFps, maxWidth, maxHeight):
       p.append(preset); p.be(maxBitsPerSecond); p.append(maxFps); p.be(maxWidth); p.be(maxHeight)
