@@ -89,7 +89,7 @@ class StatusView extends StatelessWidget {
               StatusDot(model.version != null ? Tok.success : Tok.text3),
               const SizedBox(width: Tok.md),
               const Expanded(child: Text('Release', style: Tok.body)),
-              Text(model.build?.release ?? (model.version == null ? 'Unknown' : '${model.version} (development build)'),
+              Text(model.hookVersionLabel ?? 'Unknown',
                   style: Tok.secondary),
             ]),
             const SizedBox(height: Tok.sm),
@@ -118,7 +118,7 @@ class StatusView extends StatelessWidget {
             child: Text(model.retireError!, style: Tok.secondary.copyWith(color: Tok.danger)),
           ),
         if (model.pairingsUnsupported)
-          UpdateHookCard(version: model.version)
+          UpdateHookCard(version: model.hookVersionLabel)
         else if (model.pairingsError != null)
           Text('Could not read pairings: ${model.pairingsError}', style: Tok.secondary.copyWith(color: Tok.danger))
         else if (model.pairings.isEmpty)

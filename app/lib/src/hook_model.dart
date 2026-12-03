@@ -34,6 +34,11 @@ class HookModel extends ChangeNotifier {
 
   bool get hookInstalled => source != null;
 
+  /// The one Hook version every view shows: the release of the binary in use
+  /// (build-info), the version string only for a development build.
+  String? get hookVersionLabel =>
+      build?.release ?? (version == null ? null : '$version (development build)');
+
   Future<void> refresh() async {
     ScreenStatus? fromHost;
     if (host.available) {

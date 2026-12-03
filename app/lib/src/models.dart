@@ -101,6 +101,9 @@ class Pairing {
   }
 }
 
+/// The first Hook release that answers `screen status/arm` (phone → host).
+const firstScreenRelease = 2026120301;
+
 /// `shinphony-hook build-info`: the release sequence (0 = development build).
 class BuildInfo {
   final int sequence;
