@@ -14,6 +14,7 @@
 #include <thread>
 #include <vector>
 
+#include "screen_host/server_config.h"
 #include "screen_host/session.h"
 #include "screen_host/ticket.h"
 
@@ -39,12 +40,7 @@ class SessionRunner;
 
 class ScreenServer {
  public:
-  struct Config {
-    int firstPort = 47310;
-    int lastPort = 47319;
-    int helloTimeoutMs = 5000;
-    int maxPending = 4;
-  };
+  using Config = ServerConfig;
   // makeDeps gets the events the pipeline must report into.
   using DepsFactory = std::function<SessionDeps(const PipelineEvents&)>;
 

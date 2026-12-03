@@ -27,6 +27,7 @@ add_library(screen_host_core STATIC
   src/video_math.cpp
 )
 target_include_directories(screen_host_core PUBLIC include)
+target_compile_features(screen_host_core PUBLIC cxx_std_20)
 
 if(SCREEN_HOST_BUILD_TOOLS)
 enable_testing()

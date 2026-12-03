@@ -5,6 +5,7 @@
 #include <cstdio>
 
 #include "screen_host/clock.h"
+#include "screen_host/server_win.h"
 #include "screen_host/pipeline_win.h"
 #include "screen_host/win_acl.h"
 
@@ -171,6 +172,11 @@ std::optional<TicketAck> ScreenHost::OnTicket(const Ticket& ticket) {
   if (options_.desktop() != "active") return TicketAck::kLocked;
   gate_.ArmToken(ticket.token, NowMicros());
   return TicketAck::kOk;
+}
+
+int ScreenHost::port() {
+  std::lock_guard<std::mutex> lock(mu_);
+  return server_ ? server_->port() : 0;
 }
 
 HostStatus ScreenHost::Status() {

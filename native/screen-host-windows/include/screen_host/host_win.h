@@ -12,11 +12,13 @@
 #include <thread>
 #include <vector>
 
-#include "screen_host/encoder.h"
-#include "screen_host/server_win.h"
+#include "screen_host/nal.h"
+#include "screen_host/server_config.h"
 #include "screen_host/ticket.h"
 
 namespace shs {
+
+class ScreenServer;
 
 // active, or locked when the input desktop is not this user's (lock screen,
 // UAC or another secure desktop).
@@ -46,7 +48,7 @@ class ScreenHost {
  public:
   struct Options {
     std::wstring stateDir;
-    ScreenServer::Config server;
+    ServerConfig server;
     CodecPreference codec = CodecPreference::kAuto;
     // "active" or "locked"; tests replace it (an SSH session has no input desktop).
     std::function<std::string()> desktop = ConsoleDesktopName;
@@ -66,7 +68,7 @@ class ScreenHost {
   // remembered for the next start (ReadSavedSwitch).
   void SetEnabled(bool enabled);
   bool enabled() const { return enabled_; }
-  int port() const { return server_ ? server_->port() : 0; }
+  int port();
   HostStatus Status();
   std::string StatusJson();
 

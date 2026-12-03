@@ -4,8 +4,8 @@
 
 #include "flutter/generated_plugin_registrant.h"
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project) {}
+FlutterWindow::FlutterWindow(const flutter::DartProject& project, std::wstring state_dir)
+    : project_(project), state_dir_(std::move(state_dir)) {}
 
 FlutterWindow::~FlutterWindow() {}
 
@@ -25,6 +25,7 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  screen_host_ = std::make_unique<ScreenHostChannel>(flutter_controller_->engine()->messenger(), state_dir_);
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   // The Dart side shows the window (window_manager), unless the app was
@@ -39,6 +40,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  screen_host_ = nullptr;  // stops the host: status.json, the listener, a session
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

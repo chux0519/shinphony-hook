@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "flutter_window.h"
+#include "screen_host/host_win.h"
 #include "utils.h"
 
 namespace {
@@ -56,11 +57,21 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
+  // The Hook state folder: the CLI passes its own with --state-dir when it
+  // starts the app for a phone; else SHINPHONY_HOOK_STATE_DIR, else the
+  // CLI's default.
+  wchar_t env_state_dir[MAX_PATH] = {};
+  ::GetEnvironmentVariableW(L"SHINPHONY_HOOK_STATE_DIR", env_state_dir, MAX_PATH);
+  wchar_t home[MAX_PATH] = {};
+  ::GetEnvironmentVariableW(L"USERPROFILE", home, MAX_PATH);
+  const std::wstring state_dir =
+      shs::ResolveStateDir(command_line_arguments, env_state_dir, home);
+
   flutter::DartProject project(L"data");
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  FlutterWindow window(project);
+  FlutterWindow window(project, state_dir);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
   if (!window.Create(kWindowTitle, origin, size)) {
