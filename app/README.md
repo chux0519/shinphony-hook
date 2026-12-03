@@ -37,6 +37,10 @@ flutter analyze
 `--background` (used by start at login on Windows and Linux) starts with the
 tray icon only and no window.
 
+On Windows one app runs per session (named mutex
+`Local\net.potafree.shinphony.hook`): a second launch brings the running
+app's window forward, or exits quietly when it has `--background`.
+
 ### Local macOS package
 
 ```sh
