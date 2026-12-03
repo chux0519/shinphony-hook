@@ -65,6 +65,9 @@ writes their hashes. It does not publish anything.
 
 ## Verify a release
 
+How releases are built, signed and published, including the Hook App target:
+[docs/releases.md](docs/releases.md).
+
 - Browse <https://shinphony.app/hook> for the current sequence, release date and
   the signed SHA-256 of every platform.
 - `shasum -a 256 ~/.shinphony-agent/shinphony-hook-*` (or `sha256sum` on Linux)
