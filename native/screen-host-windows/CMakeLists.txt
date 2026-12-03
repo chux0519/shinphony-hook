@@ -38,9 +38,11 @@ if(WIN32)
     src/input_win.cpp
     src/server_win.cpp
     src/cursor_win.cpp
+    src/pipeline_win.cpp
+    src/host_win.cpp
   )
   target_include_directories(screen_host_win PUBLIC include)
-  target_link_libraries(screen_host_win PUBLIC screen_host_core d3d11 dxgi mfplat mfuuid strmiids ole32 advapi32 user32 ws2_32 windowscodecs)
+  target_link_libraries(screen_host_win PUBLIC screen_host_core d3d11 dxgi mfplat mfuuid strmiids ole32 advapi32 user32 ws2_32 windowscodecs wtsapi32 bcrypt)
 
   # The bench runs as a GUI-subsystem program so a scheduled task in the
   # signed-in session shows no console window; it writes its result with --out.
@@ -48,6 +50,15 @@ if(WIN32)
   target_link_libraries(screen_host_bench PRIVATE screen_host_win user32 gdi32 winmm)
   target_link_options(screen_host_bench PRIVATE /ENTRY:mainCRTStartup)
 
-  target_sources(screen_host_tests PRIVATE tests/test_ticket_watcher_win.cpp tests/test_input_win.cpp tests/test_server_win.cpp tests/test_cursor.cpp)
+  # Test tools: the host on its own (GUI subsystem: no console window when a
+  # scheduled task starts it) and an engine C probe client.
+  add_executable(screen_host_run WIN32 tools/host_run.cpp)
+  target_link_libraries(screen_host_run PRIVATE screen_host_win)
+  target_link_options(screen_host_run PRIVATE /ENTRY:wmainCRTStartup)
+  add_executable(screen_host_probe tools/probe.cpp)
+  target_link_libraries(screen_host_probe PRIVATE screen_host_win)
+
+  target_sources(screen_host_tests PRIVATE tests/test_ticket_watcher_win.cpp tests/test_input_win.cpp tests/test_server_win.cpp tests/test_cursor.cpp
+    tests/test_host_win.cpp)
   target_link_libraries(screen_host_tests PRIVATE screen_host_win advapi32)
 endif()

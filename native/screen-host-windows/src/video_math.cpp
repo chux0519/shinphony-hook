@@ -16,6 +16,21 @@ Size FitSize(int srcW, int srcH, int maxW, int maxH) {
   return {std::max(2, outW), std::max(2, outH)};
 }
 
+double ChangedRowShare(const std::vector<Rect>& rects, int height) {
+  if (height <= 0) return 0;
+  std::vector<bool> rows(static_cast<size_t>(height), false);
+  int count = 0;
+  for (const Rect& r : rects) {
+    for (int y = std::max(0, r.top); y < std::min(height, r.bottom); ++y) {
+      if (!rows[static_cast<size_t>(y)]) {
+        rows[static_cast<size_t>(y)] = true;
+        ++count;
+      }
+    }
+  }
+  return static_cast<double>(count) / height;
+}
+
 double Percentile(std::vector<double>& values, double p) {
   if (values.empty()) return 0;
   std::sort(values.begin(), values.end());

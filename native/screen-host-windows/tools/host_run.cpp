@@ -1,0 +1,53 @@
+// screen_host_run: the screen host on its own, for tests and manual checks.
+//   screen_host_run [--state-dir DIR] [--seconds N] [--codec auto|hevc|h264]
+// Without --state-dir it reads the folder from "<exe>.state-dir" next to the
+// executable (a test stand-in for the Hook App, started with no arguments).
+// Must run in the signed-in desktop session.
+#include <windows.h>
+
+#include <fstream>
+#include <string>
+
+#include "screen_host/host_win.h"
+
+int wmain(int argc, wchar_t** argv) {
+  SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  std::wstring stateDir;
+  int seconds = 0;
+  shs::ScreenHost::Options o;
+  for (int i = 1; i < argc; ++i) {
+    const std::wstring a = argv[i];
+    if (a == L"--state-dir" && i + 1 < argc) stateDir = argv[++i];
+    else if (a == L"--seconds" && i + 1 < argc) seconds = _wtoi(argv[++i]);
+    else if (a == L"--codec" && i + 1 < argc) {
+      const std::wstring c = argv[++i];
+      o.codec = c == L"hevc" ? shs::CodecPreference::kHevc
+                : c == L"h264" ? shs::CodecPreference::kH264
+                               : shs::CodecPreference::kAuto;
+    }
+  }
+  if (stateDir.empty()) {
+    wchar_t exe[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::wifstream f(std::wstring(exe) + L".state-dir");
+    std::getline(f, stateDir);
+    while (!stateDir.empty() && (stateDir.back() == L'\r' || stateDir.back() == L' ')) stateDir.pop_back();
+  }
+  if (stateDir.empty()) return 2;
+  // One instance per state folder.
+  std::wstring mutexName = L"Local\\ShinphonyScreenHost-";
+  for (wchar_t c : stateDir) mutexName += (c == L'\\' || c == L':') ? L'_' : c;
+  HANDLE single = CreateMutexW(nullptr, TRUE, mutexName.c_str());
+  if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
+  o.stateDir = stateDir;
+  shs::ScreenHost host(o);
+  if (!host.Start(true)) return 1;
+  if (seconds > 0) {
+    Sleep(static_cast<DWORD>(seconds) * 1000);
+  } else {
+    for (;;) Sleep(INFINITE);
+  }
+  host.Stop();
+  if (single) CloseHandle(single);
+  return 0;
+}

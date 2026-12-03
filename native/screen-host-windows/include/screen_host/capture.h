@@ -47,6 +47,7 @@ class DesktopCapture {
  public:
   HRESULT Init(ID3D11Device* device, IDXGIOutput1* output);
   CaptureResult Next(UINT timeoutMs, CapturedFrame* frame);
+  ID3D11Texture2D* texture() const { return copy_.Get(); }
   int width() const { return width_; }
   int height() const { return height_; }
   DXGI_MODE_ROTATION rotation() const { return rotation_; }

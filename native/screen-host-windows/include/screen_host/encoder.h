@@ -64,6 +64,9 @@ class MfEncoder {
   // input. false = the encoder was busy and the picture was not taken.
   bool Encode(ID3D11Texture2D* nv12, int64_t captureMicros, bool keyframe, DWORD timeoutMs);
   HRESULT SetBitrate(uint32_t bitsPerSecond);
+  // Refine mode: QP capped at 24 and the rate limit lifted (x8) so a still
+  // picture comes out sharp; off restores both.
+  void SetRefine(bool on);
   // Drains and stops; safe to call twice.
   void Shutdown();
 
@@ -94,6 +97,8 @@ class MfEncoder {
   bool providesSamples_ = true;
   DWORD outputBufferSize_ = 0;
   int64_t frameDuration100ns_ = 0;
+  uint32_t bitsPerSecond_ = 0;
+  bool refining_ = false;
   // Sample times start at 0: the first picture's capture time.
   std::atomic<int64_t> timeBase_{-1};
 

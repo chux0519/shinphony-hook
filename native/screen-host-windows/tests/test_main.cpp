@@ -125,4 +125,15 @@ TEST(TestPercentile) {
   CHECK(shs::Percentile(empty, 95) == 0);
 }
 
+TEST(TestChangedRowShare) {
+  using shs::Rect;
+  CHECK(shs::ChangedRowShare({}, 100) == 0.0);
+  CHECK(shs::ChangedRowShare({Rect{0, 0, 10, 10}}, 100) == 0.1);
+  // Overlapping rows count once; columns do not matter.
+  CHECK(shs::ChangedRowShare({Rect{0, 0, 10, 10}, Rect{50, 5, 60, 20}}, 100) == 0.2);
+  // Clipped to the picture.
+  CHECK(shs::ChangedRowShare({Rect{0, -5, 10, 5}, Rect{0, 95, 10, 200}}, 100) == 0.1);
+  CHECK(shs::ChangedRowShare({Rect{0, 0, 10, 10}}, 0) == 0.0);
+}
+
 }  // namespace

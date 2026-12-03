@@ -57,6 +57,13 @@ TEST(TicketAckJson) {
   CHECK(shs::AckJson(shs::TicketAck::kLocked) == R"({"v":1,"ok":false,"reason":"locked"})");
 }
 
+TEST(TokenGateRemembersRefusedNonces) {
+  shs::TokenGate gate;
+  CHECK(gate.NoteNonce("5555555555555555"));   // a ticket that was refused (host off)
+  CHECK(!gate.NoteNonce("5555555555555555"));  // the same nonce again: replay
+  CHECK(gate.Arm(kToken, "5555555555555555", 0) == shs::TokenGate::ArmResult::kReplay);
+}
+
 TEST(TokenGateSingleUseExpiryReplay) {
   shs::TokenGate gate;
   const int64_t t0 = 1'000'000'000;

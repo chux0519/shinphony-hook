@@ -4,6 +4,7 @@
 #include <ws2tcpip.h>
 
 #include <chrono>
+#include <cstdio>
 #include <string>
 #include <thread>
 #include <vector>
@@ -179,9 +180,18 @@ TEST(ServerArmedTokenOpensASessionOnce) {
     CHECK(m[4].first == 0x83);
   }
   CHECK(srv.server.sessionActive());
-  SendAll(s, p::EncodeClient(p::Ping{77}));
-  m = Read(s, 1);
-  CHECK(m.size() == 1 && m[0].first == 0x81);
+  BOOL nodelay = TRUE;
+  setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nodelay), sizeof nodelay);
+  // A Pong comes back promptly (no waiting for the session's tick).
+  for (int i = 0; i < 5; ++i) {
+    const auto t0 = std::chrono::steady_clock::now();
+    SendAll(s, p::EncodeClient(p::Ping{77}));
+    m = Read(s, 1);
+    const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    CHECK(m.size() == 1 && m[0].first == 0x81);
+    if (ms >= 10) std::fprintf(stderr, "pong took %.1f ms\n", ms);
+    CHECK(ms < 10);
+  }
 
   // A second client with an armed token is busy; the used token is refused.
   srv.gate.Arm(std::string(64, 'd'), "00000000000000f2", shs::NowMicros());

@@ -36,6 +36,12 @@ constexpr int64_t kTicketLifetimeMicros = 60'000'000;
 class TokenGate {
  public:
   enum class ArmResult { kArmed, kReplay };
+  // Records a nonce; false when it was seen before (replay). Every ticket's
+  // nonce is noted, also when the ticket is refused.
+  bool NoteNonce(const std::string& nonce);
+  // Arms a token whose nonce was just noted.
+  void ArmToken(const std::string& token, int64_t nowMicros);
+  // NoteNonce + ArmToken.
   ArmResult Arm(const std::string& token, const std::string& nonce, int64_t nowMicros);
   // Constant-time comparison against every armed token; true uses it up.
   bool Consume(std::string_view token, int64_t nowMicros);

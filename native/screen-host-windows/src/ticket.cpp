@@ -130,11 +130,20 @@ std::string AckJson(TicketAck ack) {
   return {};
 }
 
-TokenGate::ArmResult TokenGate::Arm(const std::string& token, const std::string& nonce, int64_t nowMicros) {
+bool TokenGate::NoteNonce(const std::string& nonce) {
+  std::lock_guard<std::mutex> lock(mu_);
+  return nonces_.insert(nonce).second;
+}
+
+void TokenGate::ArmToken(const std::string& token, int64_t nowMicros) {
   std::lock_guard<std::mutex> lock(mu_);
   Expire(nowMicros);
-  if (!nonces_.insert(nonce).second) return ArmResult::kReplay;
   armed_.push_back({token, nowMicros + kTicketLifetimeMicros});
+}
+
+TokenGate::ArmResult TokenGate::Arm(const std::string& token, const std::string& nonce, int64_t nowMicros) {
+  if (!NoteNonce(nonce)) return ArmResult::kReplay;
+  ArmToken(token, nowMicros);
   return ArmResult::kArmed;
 }
 
