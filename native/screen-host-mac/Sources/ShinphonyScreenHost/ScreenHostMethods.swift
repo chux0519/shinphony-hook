@@ -1,11 +1,52 @@
 #if os(macOS)
 import Foundation
 
+/// The Hook App's method channel (`net.potafree.shinphony.hook/screen-host`)
+/// without Flutter: the runner forwards each call here and maps the result.
 public final class ScreenHostMethods {
   public enum Result: Equatable { case ok, notImplemented, badArguments }
-  public init(controller: ScreenHostController, requestScreenRecording: @escaping () -> Void = {},
-              requestAccessibility: @escaping () -> Void = {}) {}
-  public func call(_ method: String, arguments: Any?) -> Result { .notImplemented }
-  public static func stateDirectory(environment: [String: String], home: URL) -> URL { home }
+
+  private let controller: ScreenHostController
+  private let requestScreenRecording: () -> Void
+  private let requestAccessibility: () -> Void
+
+  public init(controller: ScreenHostController,
+              requestScreenRecording: @escaping () -> Void = MacScreenHostPermissions.requestScreenRecording,
+              requestAccessibility: @escaping () -> Void = MacScreenHostPermissions.requestAccessibility) {
+    self.controller = controller
+    self.requestScreenRecording = requestScreenRecording
+    self.requestAccessibility = requestAccessibility
+  }
+
+  /// `setEnabled` (a bool), `refresh`, and the two permission requests,
+  /// which run only on their own call (the user's button in the app).
+  public func call(_ method: String, arguments: Any?) -> Result {
+    switch method {
+    case "setEnabled":
+      guard let on = arguments as? NSNumber, CFGetTypeID(on) == CFBooleanGetTypeID() else { return .badArguments }
+      controller.setEnabled(on.boolValue)
+    case "refresh":
+      controller.refresh()
+    case "requestScreenRecording":
+      requestScreenRecording()
+      controller.refresh()
+    case "requestAccessibility":
+      requestAccessibility()
+      controller.refresh()
+    default:
+      return .notImplemented
+    }
+    return .ok
+  }
+
+  /// The Hook state dir: an absolute `SHINPHONY_HOOK_STATE_DIR`, else the
+  /// CLI's default `--state-dir` (`~/.shinphony-agent`).
+  public static func stateDirectory(environment: [String: String] = ProcessInfo.processInfo.environment,
+                                    home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+    if let dir = environment["SHINPHONY_HOOK_STATE_DIR"], dir.hasPrefix("/") {
+      return URL(fileURLWithPath: dir, isDirectory: true)
+    }
+    return home.appendingPathComponent(".shinphony-agent", isDirectory: true)
+  }
 }
 #endif

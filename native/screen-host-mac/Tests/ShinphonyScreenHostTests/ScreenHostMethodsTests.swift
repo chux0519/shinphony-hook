@@ -19,6 +19,7 @@ final class ScreenHostMethodsTests: XCTestCase {
 
   override func setUpWithError() throws {
     state = FileManager.default.temporaryDirectory.appendingPathComponent("hook-state-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
     let suite = "shinphony.methods.\(UUID().uuidString)"
     defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     addTeardownBlock { [state, defaults] in
@@ -42,10 +43,10 @@ final class ScreenHostMethodsTests: XCTestCase {
 
   func testSetEnabledSwitchesTheHost() {
     let (m, c) = methods()
-    XCTAssertEqual(m.call("setEnabled", arguments: ["on": true]), .ok)
+    XCTAssertEqual(m.call("setEnabled", arguments: NSNumber(value: true)), .ok)
     XCTAssertTrue(c.enabled)
     XCTAssertTrue(server.running)
-    XCTAssertEqual(m.call("setEnabled", arguments: ["on": false]), .ok)
+    XCTAssertEqual(m.call("setEnabled", arguments: NSNumber(value: false)), .ok)
     XCTAssertFalse(c.enabled)
     XCTAssertFalse(server.running)
   }
@@ -53,8 +54,9 @@ final class ScreenHostMethodsTests: XCTestCase {
   func testSetEnabledNeedsABool() {
     let (m, c) = methods()
     XCTAssertEqual(m.call("setEnabled", arguments: nil), .badArguments)
-    XCTAssertEqual(m.call("setEnabled", arguments: ["on": "yes"]), .badArguments)
-    XCTAssertEqual(m.call("setEnabled", arguments: ["on": 1]), .badArguments)
+    XCTAssertEqual(m.call("setEnabled", arguments: "yes"), .badArguments)
+    XCTAssertEqual(m.call("setEnabled", arguments: ["on": true]), .badArguments, "one form: a plain bool")
+    XCTAssertEqual(m.call("setEnabled", arguments: NSNumber(value: 1)), .badArguments)
     XCTAssertFalse(c.enabled)
   }
 
@@ -68,7 +70,7 @@ final class ScreenHostMethodsTests: XCTestCase {
 
   func testPermissionRequestsOnlyOnTheirOwnCall() {
     let (m, _) = methods()
-    _ = m.call("setEnabled", arguments: ["on": true])
+    _ = m.call("setEnabled", arguments: NSNumber(value: true))
     _ = m.call("refresh", arguments: nil)
     XCTAssertEqual(asked, [], "switching on never prompts")
     XCTAssertEqual(m.call("requestScreenRecording", arguments: nil), .ok)

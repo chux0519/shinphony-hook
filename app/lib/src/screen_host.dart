@@ -62,18 +62,3 @@ class MethodChannelScreenHost implements ScreenHostControl {
   @override
   Future<void> refresh() => _call('refresh');
 }
-
-const screenHostChannelName = '';
-
-class ChannelScreenHost implements ScreenHostControl {
-  const ChannelScreenHost();
-  @override
-  bool get available => false;
-  @override
-  Future<void> setEnabled(bool on) async {}
-  Future<void> refresh() async {}
-  Future<void> requestScreenRecording() async {}
-  Future<void> requestAccessibility() async {}
-}
-
-ScreenHostControl screenHostFor({required bool macos}) => const UnavailableScreenHost();
