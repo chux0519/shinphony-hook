@@ -1,24 +1,104 @@
 # Shinphony Hook app
 
-Desktop companion for Hook (macOS, Windows, Linux): a menu bar / tray app with
-three views.
+Desktop companion for Hook on macOS, Windows and Linux: a menu bar / tray app
+that shows Hook's state and hosts the remote screen. Linux servers without a
+desktop keep using the `shinphony-hook` command line.
 
-- **Status**: Hook version and paired phones.
-- **Remote screen**: the switch, the grants (with System Settings links on
-  macOS) and the desktop state. The screen host itself is linked into the macOS
-  and Windows runners; see `../docs/screen-host.md` for the CLI contract.
-- **About**.
+Views:
 
-The app reads Hook only through the CLI's JSON commands
-(`screen status --json`, `pairings --json`, `version`), never Hook's private
-files. It finds the CLI through `SHINPHONY_HOOK_CLI`, else the path Hook
-writes to `~/.shinphony-agent/cli.json`, else the newest
-`shinphony-hook-<sha256>` there.
+- **Status**: Hook version, paired phones with their last delivery, and
+  *Open at login* (opt-in).
+- **Remote screen**: the switch, the two grants (Screen Recording and
+  Accessibility, with System Settings links on macOS), the desktop state and
+  the listening port.
+- **About**: app version, the CLI in use, source and license.
+
+Closing the window keeps the app in the menu bar / tray; *Quit* is in the tray
+menu. On macOS the app has no Dock icon (`LSUIElement`).
+
+## Build and run
+
+Requirements: Flutter stable (3.47 or later) with desktop support for the
+target OS.
 
 ```sh
+cd app
+flutter pub get
 flutter test
-flutter run -d macos   # or windows / linux
+flutter analyze
 ```
 
-Tray glyphs: `swift tool/make_tray_icons.swift assets/tray`, then
-`python3 tool/png_to_ico.py assets/tray/tray.png assets/tray/tray.ico`.
+| OS | Run | Notes |
+|---|---|---|
+| macOS 12+ | `flutter run -d macos` | Bundle id `net.potafree.shinphony.hook`; no App Sandbox (the app runs the Hook CLI). Start at login needs macOS 13+. |
+| Windows 10/11 | `flutter run -d windows` | Visual Studio with the C++ desktop workload. |
+| Linux | `flutter run -d linux` | GTK 3 dev packages; a tray needs a panel with StatusNotifier / AppIndicator support. |
+
+`--background` (used by start at login on Windows and Linux) starts with the
+tray icon only and no window.
+
+### Local macOS package
+
+```sh
+sh tool/package_macos.sh [out-dir]     # default out-dir: app/dist (ignored by git)
+```
+
+Builds the Release app, checks the bundle (id, `LSUIElement`, executable),
+copies `Shinphony Hook.app` to the out dir and writes
+`shinphony-hook-app-<version>-macos.zip` with a `.sha256`. The app has
+Flutter's ad-hoc signature only; Developer ID signing and notarization are a
+separate step. Remote screen grants are tied to the signature, so expect to grant
+again once the signed build replaces a local one.
+`sh tool/test_package_macos.sh` tests the bundle check without building.
+
+## How the app finds the Hook CLI
+
+The app reads Hook only through the CLI's JSON commands (`version`,
+`screen status --json`, `pairings --json`), never Hook's private files. It
+uses the first of:
+
+1. `SHINPHONY_HOOK_CLI` (absolute path), for development;
+2. `~/.shinphony-agent/cli.json` = `{"v":1,"path":"<absolute path>"}`, which
+   Hook rewrites on install, update and service start (used when the path
+   exists);
+3. the newest `shinphony-hook-<sha256>` (`.exe` on Windows) in
+   `~/.shinphony-agent`.
+
+With none of these the app shows "Hook is not installed on this computer".
+
+For UI work without a real Hook, point `SHINPHONY_HOOK_CLI` at a script that
+prints canned JSON for those three commands.
+
+## Channels to the runner
+
+The native runner answers two method channels. Every method returns `null`
+unless noted; failures are `PlatformException`s whose message is shown to the
+user. A runner without a handler makes the feature read-only or hidden.
+
+### `net.potafree.shinphony.hook/screen-host`
+
+| Method | Argument | Meaning |
+|---|---|---|
+| `refresh` | none | Re-check the grants and the desktop and rewrite `status.json`. Called once at start (no handler = no screen host in this build) and before each status read. |
+| `setEnabled` | `bool` | Switch the remote screen host on or off. |
+
+The host itself and its files (tickets, acks, `status.json`) are described in
+[`../docs/screen-host.md`](../docs/screen-host.md).
+
+### `net.potafree.shinphony.hook/login-item`
+
+| Method | Argument | Result |
+|---|---|---|
+| `status` | none | `enabled`, `notRegistered`, `requiresApproval`, `notFound` or `unsupported` |
+| `setEnabled` | `bool` | Register or unregister the app as a login item. |
+
+Implemented on macOS (SMAppService, macOS 13+) in
+`macos/Runner/MainFlutterWindow.swift`. Windows (HKCU `...\CurrentVersion\Run`
+value via `reg.exe`) and Linux (XDG autostart entry
+`net.potafree.shinphony.hook.desktop`) are done in Dart and need no channel.
+
+## Tools
+
+- `tool/make_tray_icons.swift`, `tool/png_to_ico.py`: the tray glyphs in
+  `assets/tray/`.
+- `tool/package_macos.sh`, `tool/test_package_macos.sh`: see above.
