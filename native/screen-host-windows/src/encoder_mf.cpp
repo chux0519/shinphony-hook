@@ -93,6 +93,7 @@ MfEncoder::~MfEncoder() { Shutdown(); }
 HRESULT MfEncoder::Init(ID3D11Device* device, const EncoderConfig& config, OutputFn onOutput) {
   onOutput_ = std::move(onOutput);
   frameDuration100ns_ = 10'000'000 / (config.fps > 0 ? config.fps : 30);
+  bitsPerSecond_ = config.bitsPerSecond;
 
   std::vector<Codec> order;
   if (config.codec != CodecPreference::kH264) order.push_back(Codec::kHevc);
@@ -362,8 +363,19 @@ bool MfEncoder::Encode(ID3D11Texture2D* nv12, int64_t captureMicros, bool keyfra
   return true;
 }
 
+void MfEncoder::SetRefine(bool on) {
+  if (!codecApi_ || on == refining_) return;
+  refining_ = on;
+  const uint32_t boost = on ? 8 : 1;
+  SetUInt32(codecApi_.Get(), CODECAPI_AVEncVideoMaxQP, on ? 24 : 51);
+  SetUInt32(codecApi_.Get(), CODECAPI_AVEncCommonMaxBitRate, bitsPerSecond_ / 2 * 3 * boost);
+  SetUInt32(codecApi_.Get(), CODECAPI_AVEncCommonMeanBitRate, bitsPerSecond_ * boost);
+}
+
 HRESULT MfEncoder::SetBitrate(uint32_t bitsPerSecond) {
   if (!codecApi_) return E_NOINTERFACE;
+  bitsPerSecond_ = bitsPerSecond;
+  if (refining_) return S_OK;  // applied when refine ends
   SetUInt32(codecApi_.Get(), CODECAPI_AVEncCommonMaxBitRate, bitsPerSecond / 2 * 3);
   return SetUInt32(codecApi_.Get(), CODECAPI_AVEncCommonMeanBitRate, bitsPerSecond);
 }

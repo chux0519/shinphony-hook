@@ -1,0 +1,247 @@
+// screen_host_probe: an engine C client for end-to-end checks of a running
+// host. It hands over a token like `shinphony-hook screen arm` (an owner-only
+// ticket, then waits for the ack), connects to the port in status.json, reads
+// for N seconds (pinging once a second), and prints one JSON line. It sends
+// no input. --dump writes the video as an Annex B stream.
+//
+//   screen_host_probe --state-dir DIR [--seconds N] [--max WxH] [--dump FILE]
+//                     [--keyframe-at S] [--pause-at S]
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+#include <bcrypt.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "screen_host/protocol.h"
+#include "screen_host/win_acl.h"
+
+namespace {
+
+using Bytes = std::vector<uint8_t>;
+namespace p = shs::proto;
+
+std::string Hex(size_t bytes) {
+  std::vector<uint8_t> r(bytes);
+  BCryptGenRandom(nullptr, r.data(), static_cast<ULONG>(r.size()), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+  static const char* d = "0123456789abcdef";
+  std::string s;
+  for (uint8_t b : r) {
+    s += d[b >> 4];
+    s += d[b & 15];
+  }
+  return s;
+}
+
+std::string ReadFile(const std::wstring& path) {
+  std::ifstream f(path, std::ios::binary);
+  std::stringstream ss;
+  ss << f.rdbuf();
+  return ss.str();
+}
+
+int JsonInt(const std::string& json, const std::string& key) {
+  const auto at = json.find("\"" + key + "\":");
+  return at == std::string::npos ? 0 : std::atoi(json.c_str() + at + key.size() + 3);
+}
+
+uint64_t U64(const Bytes& b, size_t at) {
+  uint64_t v = 0;
+  for (size_t i = 0; i < 8; ++i) v = (v << 8) | b[at + i];
+  return v;
+}
+
+}  // namespace
+
+int wmain(int argc, wchar_t** argv) {
+  std::wstring stateDir, dumpPath;
+  int pingEveryMs = 1000;
+  std::string givenToken;  // armed already (e.g. by `shinphony-hook screen arm`)
+  int seconds = 5, maxW = 0, maxH = 0, keyframeAt = -1, pauseAt = -1;
+  for (int i = 1; i < argc; ++i) {
+    const std::wstring a = argv[i];
+    if (a == L"--state-dir" && i + 1 < argc) stateDir = argv[++i];
+    else if (a == L"--seconds" && i + 1 < argc) seconds = _wtoi(argv[++i]);
+    else if (a == L"--dump" && i + 1 < argc) dumpPath = argv[++i];
+    else if (a == L"--keyframe-at" && i + 1 < argc) keyframeAt = _wtoi(argv[++i]);
+    else if (a == L"--pause-at" && i + 1 < argc) pauseAt = _wtoi(argv[++i]);
+    else if (a == L"--token" && i + 1 < argc) {
+      const std::wstring t = argv[++i];
+      for (wchar_t c : t) givenToken.push_back(static_cast<char>(c & 0x7F));
+    } else if (a == L"--ping-ms" && i + 1 < argc) pingEveryMs = std::max(10, _wtoi(argv[++i]));
+    else if (a == L"--max" && i + 1 < argc) swscanf_s(argv[++i], L"%dx%d", &maxW, &maxH);
+  }
+  if (stateDir.empty()) return 2;
+  const std::wstring tickets = stateDir + L"\\screen-host\\tickets";
+  const std::string token = givenToken.empty() ? Hex(32) : givenToken, nonce = Hex(8);
+  const std::wstring wnonce(nonce.begin(), nonce.end());
+  const std::wstring tmp = tickets + L"\\." + wnonce + L".tmp";
+  const std::string body = "{\"v\":1,\"token\":\"" + token + "\",\"nonce\":\"" + nonce + "\"}";
+  double armMs = 0;
+  if (givenToken.empty()) {
+  if (!shs::WritePrivateFile(tmp, body) ||
+      !MoveFileExW(tmp.c_str(), (tickets + L"\\" + wnonce + L".json").c_str(), 0)) {
+    std::printf("{\"ok\":false,\"step\":\"ticket\"}\n");
+    return 1;
+  }
+  const auto armStart = std::chrono::steady_clock::now();
+  std::string ack;
+  for (int i = 0; i < 100 && ack.empty(); ++i) {
+    ack = ReadFile(tickets + L"\\" + wnonce + L".ack");
+    if (ack.empty()) Sleep(50);
+  }
+  armMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - armStart).count();
+  DeleteFileW((tickets + L"\\" + wnonce + L".ack").c_str());
+  if (ack.find("\"ok\":true") == std::string::npos) {
+    std::printf("{\"ok\":false,\"step\":\"ack\",\"ack\":%s}\n", ack.empty() ? "null" : ack.c_str());
+    return 1;
+  }
+  }
+  const int port = JsonInt(ReadFile(stateDir + L"\\screen-host\\status.json"), "port");
+
+  WSADATA wsa;
+  WSAStartup(MAKEWORD(2, 2), &wsa);
+  SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+  sockaddr_in a{};
+  a.sin_family = AF_INET;
+  a.sin_port = htons(static_cast<u_short>(port));
+  inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
+  if (port == 0 || connect(s, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) {
+    std::printf("{\"ok\":false,\"step\":\"connect\",\"port\":%d}\n", port);
+    return 1;
+  }
+  BOOL nodelay = TRUE;
+  setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nodelay), sizeof nodelay);
+  auto sendMsg = [&](const Bytes& b) { send(s, reinterpret_cast<const char*>(b.data()), static_cast<int>(b.size()), 0); };
+  const auto t0 = std::chrono::steady_clock::now();
+  sendMsg(p::EncodeClient(p::Hello{1, token, static_cast<uint16_t>(maxW), static_cast<uint16_t>(maxH)}));
+  DWORD timeout = 200;
+  setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof timeout);
+
+  std::map<int, int> counts;
+  Bytes buf;
+  std::ofstream dump;
+  if (!dumpPath.empty()) dump.open(dumpPath, std::ios::binary);
+  int width = 0, height = 0, codec = 0, keyframes = 0, frames = 0, byeReason = 0, lastDesktop = -1;
+  uint64_t videoBytes = 0;
+  double acceptedMs = -1, firstFrameMs = -1;
+  std::vector<double> pongMs;
+  std::string lastTiming = "null";
+  int lastPingSecond = -1;
+  bool keyframeSent = false, paused = false, resumed = false;
+  const auto end = t0 + std::chrono::seconds(seconds);
+  while (std::chrono::steady_clock::now() < end && byeReason == 0) {
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    const int sec = static_cast<int>(ms / 1000);
+    const int pingSlot = static_cast<int>(ms / pingEveryMs);
+    if (pingSlot != lastPingSecond && !paused) {
+      lastPingSecond = pingSlot;
+      const auto now = std::chrono::duration_cast<std::chrono::microseconds>(
+                           std::chrono::steady_clock::now().time_since_epoch()).count();
+      sendMsg(p::EncodeClient(p::Ping{static_cast<uint64_t>(now)}));
+    }
+    if (keyframeAt >= 0 && sec >= keyframeAt && !keyframeSent) {
+      keyframeSent = true;
+      sendMsg(p::EncodeClient(p::KeyframeRequest{}));
+    }
+    if (pauseAt >= 0 && sec >= pauseAt && !paused) {
+      paused = true;
+      sendMsg(p::EncodeClient(p::Pause{}));
+    }
+    if (pauseAt >= 0 && paused && !resumed && sec >= pauseAt + 2) {
+      resumed = true;
+      paused = false;
+      sendMsg(p::EncodeClient(p::Resume{}));
+    }
+    char tmpBuf[65536];
+    const int n = recv(s, tmpBuf, sizeof tmpBuf, 0);
+    if (n == 0) break;
+    if (n < 0) {
+      if (WSAGetLastError() == WSAETIMEDOUT) continue;
+      break;
+    }
+    buf.insert(buf.end(), tmpBuf, tmpBuf + n);
+    while (buf.size() >= 5) {
+      const size_t len = (size_t{buf[1]} << 24) | (size_t{buf[2]} << 16) | (size_t{buf[3]} << 8) | buf[4];
+      if (buf.size() < 5 + len) break;
+      const uint8_t type = buf[0];
+      Bytes pl(buf.begin() + 5, buf.begin() + 5 + static_cast<std::ptrdiff_t>(len));
+      buf.erase(buf.begin(), buf.begin() + 5 + static_cast<std::ptrdiff_t>(len));
+      ++counts[type];
+      const double at = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      if (type == 0x86 && acceptedMs < 0) acceptedMs = at;
+      if (type == 0x80 && pl.size() >= 7) {
+        width = (pl[2] << 8) | pl[3];
+        height = (pl[4] << 8) | pl[5];
+        codec = pl[6];
+      }
+      if (type == 0x81 && pl.size() == 8) {
+        const auto now = std::chrono::duration_cast<std::chrono::microseconds>(
+                             std::chrono::steady_clock::now().time_since_epoch()).count();
+        pongMs.push_back((static_cast<double>(now) - static_cast<double>(U64(pl, 0))) / 1000.0);
+      }
+      if (type == 0x8E && !pl.empty()) lastDesktop = pl[0];
+      if (type == 0x8A && pl.size() == 19) {
+        auto u32 = [&](size_t i) { return (uint32_t{pl[i]} << 24) | (uint32_t{pl[i + 1]} << 16) | (uint32_t{pl[i + 2]} << 8) | pl[i + 3]; };
+        char t[200];
+        std::snprintf(t, sizeof t, "{\"encodeUs\":%u,\"sendUs\":%u,\"lowLatency\":%d,\"framesSent\":%u,\"pictures\":%u}",
+                      u32(0), u32(4), pl[10], u32(11), u32(15));
+        lastTiming = t;
+      }
+      if (type == 0x8F && !pl.empty()) byeReason = pl[0];
+      if (type == 0x82 && dump.is_open() && pl.size() >= 2) {
+        size_t at2 = 2;
+        for (int k = 0; k < pl[1] && at2 + 2 <= pl.size(); ++k) {
+          const size_t l = (size_t{pl[at2]} << 8) | pl[at2 + 1];
+          dump.write("\0\0\0\1", 4);
+          dump.write(reinterpret_cast<const char*>(&pl[at2 + 2]), static_cast<std::streamsize>(l));
+          at2 += 2 + l;
+        }
+      }
+      if (type == 0x83 && pl.size() >= 9) {
+        if (firstFrameMs < 0) firstFrameMs = at;
+        ++frames;
+        keyframes += pl[8] & 1;
+        videoBytes += pl.size() - 9;
+        size_t at2 = 9;
+        while (dump.is_open() && at2 + 4 <= pl.size()) {
+          const size_t l = (size_t{pl[at2]} << 24) | (size_t{pl[at2 + 1]} << 16) | (size_t{pl[at2 + 2]} << 8) | pl[at2 + 3];
+          dump.write("\0\0\0\1", 4);
+          dump.write(reinterpret_cast<const char*>(&pl[at2 + 4]), static_cast<std::streamsize>(l));
+          at2 += 4 + l;
+        }
+      }
+    }
+  }
+  closesocket(s);
+  const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  std::string types;
+  for (auto& [t, c] : counts) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%s\"0x%02X\":%d", types.empty() ? "" : ",", t, c);
+    types += b;
+  }
+  std::string pongList;
+  for (double v : pongMs) {
+    char b[16];
+    std::snprintf(b, sizeof b, "%s%.1f", pongList.empty() ? "" : ",", v);
+    pongList += b;
+  }
+  double pongAvg = 0;
+  for (double v : pongMs) pongAvg += v;
+  if (!pongMs.empty()) pongAvg /= pongMs.size();
+  std::printf("{\"ok\":true,\"armMs\":%.1f,\"port\":%d,\"acceptedMs\":%.1f,\"firstFrameMs\":%.1f,\"width\":%d,"
+              "\"height\":%d,\"codec\":%d,\"frames\":%d,\"keyframes\":%d,\"fps\":%.1f,\"mbps\":%.2f,\"pongMs\":%.2f,"
+              "\"desktopState\":%d,\"bye\":%d,\"pongs\":[%s],\"timing\":%s,\"types\":{%s}}\n",
+              armMs, port, acceptedMs, firstFrameMs, width, height, codec, frames, keyframes, frames / secs,
+              videoBytes * 8 / secs / 1e6, pongAvg, lastDesktop, byeReason, pongList.c_str(), lastTiming.c_str(), types.c_str());
+  return 0;
+}

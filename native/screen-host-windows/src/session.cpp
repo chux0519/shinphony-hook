@@ -1,0 +1,289 @@
+#include "screen_host/session.h"
+
+#include <algorithm>
+#include <type_traits>
+
+namespace shs {
+
+uint32_t Fnv1a(const std::vector<uint8_t>& data) {
+  uint32_t h = 0x811C9DC5u;
+  for (uint8_t b : data) {
+    h ^= b;
+    h *= 0x01000193u;
+  }
+  return h;
+}
+
+Session::Session(Ports ports) : ports_(std::move(ports)) {}
+
+void Session::Send(proto::Bytes bytes, int64_t encodedMicros) {
+  if (closed_ || !ports_.send) return;
+  inFlight_ += static_cast<int64_t>(bytes.size());
+  {
+    std::lock_guard<std::mutex> lock(sentMu_);
+    pendingSends_.emplace_back(encodedMicros, bytes.size());
+  }
+  ports_.send(std::move(bytes));
+}
+
+void Session::OnSent(size_t bytes, int64_t nowMicros) {
+  inFlight_ -= static_cast<int64_t>(bytes);
+  std::lock_guard<std::mutex> lock(sentMu_);
+  // Messages leave in the order they were queued.
+  if (pendingSends_.empty()) return;
+  const int64_t encoded = pendingSends_.front().first;
+  pendingSends_.pop_front();
+  if (encoded >= 0) {
+    sendDelaySum_ += nowMicros - encoded;
+    ++sendDelayCount_;
+  }
+}
+
+bool Session::Admit(int64_t captureMicros) {
+  std::lock_guard<std::mutex> lock(rateMu_);
+  const int64_t before = rate_.bitsPerSecond();
+  const bool admitted = rate_.Admit(captureMicros, inFlight_.load());
+  if (rate_.bitsPerSecond() != before && ports_.video) ports_.video->SetRate(rate_.bitsPerSecond(), fps_);
+  return admitted;
+}
+
+void Session::Begin(const proto::Hello& hello, DesktopState desktop, int64_t nowMicros) {
+  requestW_ = hello.maxWidth;
+  requestH_ = hello.maxHeight;
+  desktop_ = desktop;
+  if (desktop_ != DesktopState::kActive) notActiveSince_ = nowMicros;
+  lastTimingMicros_ = nowMicros;
+  lastStatsMicros_ = nowMicros;
+  started_ = true;
+  StartVideo(nowMicros);
+  if (!closed_ && desktop_ != DesktopState::kActive) Send(proto::DesktopState(desktop_));
+}
+
+void Session::StartVideo(int64_t now) {
+  int64_t bps;
+  {
+    std::lock_guard<std::mutex> lock(rateMu_);
+    bps = rate_.bitsPerSecond();
+  }
+  video_ = ports_.video->Start(requestW_, requestH_, bps, fps_);
+  if (!video_.ok) {
+    End(proto::ByeReason::kPermissionMissing, video_.error.empty() ? "screen capture did not start" : video_.error);
+    return;
+  }
+  needFormat_ = true;
+  sentParameterSets_.clear();
+  Send(proto::Welcome(static_cast<uint16_t>(video_.width), static_cast<uint16_t>(video_.height), video_.codec));
+  SendStatsIfChanged(now, true);
+}
+
+void Session::OnMessage(const proto::ClientMessage& message, int64_t now) {
+  if (closed_) return;
+  const bool inputAllowed = desktop_ == DesktopState::kActive && !paused_;
+  std::visit(
+      [&](const auto& m) {
+        using T = std::decay_t<decltype(m)>;
+        if constexpr (std::is_same_v<T, proto::Ping>) {
+          Send(proto::Pong(m.clockMicros));
+        } else if constexpr (std::is_same_v<T, proto::KeyframeRequest>) {
+          ports_.video->RequestKeyframe();
+        } else if constexpr (std::is_same_v<T, proto::NetworkReport>) {
+          rttMillis_ = m.rttMillis;
+          std::lock_guard<std::mutex> lock(rateMu_);
+          rate_.SetRoundTrip(m.rttMillis);
+        } else if constexpr (std::is_same_v<T, proto::Settings>) {
+          preset_ = m.preset;
+          fps_ = m.maxFps > 0 ? m.maxFps : 30;
+          int64_t bps;
+          {
+            std::lock_guard<std::mutex> lock(rateMu_);
+            rate_.Configure(m.maxBitsPerSecond, m.maxFps);
+            bps = rate_.bitsPerSecond();
+          }
+          ports_.video->SetRate(bps, fps_);
+          if (m.maxWidth != requestW_ || m.maxHeight != requestH_) {
+            requestW_ = m.maxWidth;
+            requestH_ = m.maxHeight;
+            if (!paused_) {
+              ports_.video->Stop();
+              StartVideo(now);
+            }
+          }
+        } else if constexpr (std::is_same_v<T, proto::Pause>) {
+          if (!paused_) {
+            paused_ = true;
+            ports_.video->Stop();
+            pictureSinceRefine_ = false;
+          }
+        } else if constexpr (std::is_same_v<T, proto::Resume>) {
+          if (paused_) {
+            paused_ = false;
+            lastTimingMicros_ = now;
+            StartVideo(now);
+          }
+        } else if constexpr (std::is_same_v<T, proto::Pointer>) {
+          if (inputAllowed) ports_.input->Pointer(m.x, m.y, m.buttons);
+        } else if constexpr (std::is_same_v<T, proto::Scroll>) {
+          if (inputAllowed) ports_.input->Scroll(m.x, m.y, m.dx, m.dy);
+        } else if constexpr (std::is_same_v<T, proto::Key>) {
+          if (inputAllowed) ports_.input->Key(m.keysym, m.down);
+        } else if constexpr (std::is_same_v<T, proto::Text>) {
+          if (inputAllowed) ports_.input->Text(m.text);
+        } else if constexpr (std::is_same_v<T, proto::Clipboard>) {
+          ports_.input->Clipboard(m.text);
+        } else {
+          // Hello again, RegionRequest and CaretWatch: not supported by this
+          // host yet; the client keeps the whole picture and its own caret.
+        }
+      },
+      message);
+}
+
+void Session::OnFrame(const EncodedUnit& unit, int64_t now) {
+  (void)now;
+  if (closed_ || paused_ || desktop_ != DesktopState::kActive) return;
+  if (!unit.parameterSets.empty() && (needFormat_ || unit.parameterSets != sentParameterSets_)) {
+    Send(proto::VideoFormat(video_.codec, unit.parameterSets));
+    sentParameterSets_ = unit.parameterSets;
+    needFormat_ = false;
+  }
+  if (needFormat_) return;  // a decoder cannot start without parameter sets
+  proto::Bytes frame = proto::VideoFrame(static_cast<uint64_t>(unit.captureMicros), unit.keyframe,
+                                         unit.sample.data(), unit.sample.size());
+  ++framesSent_;
+  if (unit.refine) ++refinesSent_;
+  videoBytes_ += unit.sample.size();
+  encodeSum_ += unit.encodedMicros - unit.captureMicros;
+  ++encodeCount_;
+  Send(std::move(frame), unit.encodedMicros);
+}
+
+void Session::OnPicture(double changedShare, int64_t now) {
+  if (closed_ || paused_) return;
+  ++pictures_;
+  lastPictureMicros_ = now;
+  pictureSinceRefine_ = true;
+  changedShare_ += changedShare;
+}
+
+void Session::MaybeRefine(int64_t now) {
+  if (!pictureSinceRefine_ || paused_ || desktop_ != DesktopState::kActive) return;
+  if (now - lastPictureMicros_ < kRefineDelayMicros) return;
+  if (preset_ == 2 || changedShare_ < kRefineMinChangedShare) {
+    pictureSinceRefine_ = false;  // this still picture gets no refine; changes keep adding up
+    return;
+  }
+  if (lastRefineMicros_ >= 0 && now - lastRefineMicros_ < kRefineIntervalMicros) return;
+  int64_t budget;
+  {
+    std::lock_guard<std::mutex> lock(rateMu_);
+    budget = rate_.budgetBytes();
+  }
+  if (inFlight_.load() > budget) return;  // try again on a later tick
+  lastRefineMicros_ = now;
+  pictureSinceRefine_ = false;
+  changedShare_ = 0;
+  ports_.video->Refine();
+}
+
+void Session::OnCursor(int x, int y, bool visible) {
+  if (closed_ || paused_) return;
+  if (cursorSent_ && x == cursorX_ && y == cursorY_ && visible == cursorVisible_) return;
+  cursorSent_ = true;
+  cursorX_ = x;
+  cursorY_ = y;
+  cursorVisible_ = visible;
+  Send(proto::Cursor(static_cast<uint16_t>(std::clamp(x, 0, 65535)), static_cast<uint16_t>(std::clamp(y, 0, 65535)),
+                     visible));
+}
+
+void Session::OnCursorImage(int hotX, int hotY, int width, int height, const std::vector<uint8_t>& png) {
+  if (closed_ || paused_) return;
+  const uint32_t id = Fnv1a(png);
+  if (cursorIds_.count(id)) {
+    Send(proto::CursorShape(id));
+    return;
+  }
+  cursorIds_.insert(id);
+  Send(proto::CursorImage(id, static_cast<uint16_t>(hotX), static_cast<uint16_t>(hotY),
+                          static_cast<uint16_t>(width), static_cast<uint16_t>(height), png));
+}
+
+void Session::OnDesktop(DesktopState state, int64_t now) {
+  if (closed_ || state == desktop_) return;
+  const DesktopState before = desktop_;
+  desktop_ = state;
+  if (ports_.desktopChanged) ports_.desktopChanged(state);
+  if (state != DesktopState::kActive) {
+    if (before == DesktopState::kActive) {
+      notActiveSince_ = now;
+      ports_.input->ReleaseAll();
+    }
+    Send(proto::DesktopState(state));
+    return;
+  }
+  Send(proto::DesktopState(state));
+  if (!paused_) ports_.video->RequestKeyframe();
+}
+
+void Session::SendStatsIfChanged(int64_t now, bool force) {
+  proto::StatsInfo s;
+  {
+    std::lock_guard<std::mutex> lock(rateMu_);
+    s.targetBitsPerSecond = static_cast<uint32_t>(rate_.bitsPerSecond());
+  }
+  s.width = static_cast<uint16_t>(video_.width);
+  s.height = static_cast<uint16_t>(video_.height);
+  s.refineMaxQP = 24;
+  s.frames = framesSent_;
+  s.refines = refinesSent_;
+  s.bytes = videoBytes_;
+  if (!force && statsSent_ && s == lastStats_) return;
+  lastStats_ = s;
+  statsSent_ = true;
+  lastStatsMicros_ = now;
+  Send(proto::Stats(s));
+}
+
+void Session::Tick(int64_t now) {
+  if (closed_ || !started_) return;
+  if (desktop_ != DesktopState::kActive && now - notActiveSince_ > kLockedTimeoutMicros) {
+    End(proto::ByeReason::kHostStopped, "locked");
+    return;
+  }
+  if (paused_) return;
+  MaybeRefine(now);
+  if (now - lastStatsMicros_ >= kStatsIntervalMicros) SendStatsIfChanged(now, false);
+  const bool framesWentOut = framesSent_ != framesAtLastTiming_;
+  const int64_t since = now - lastTimingMicros_;
+  if ((framesWentOut && since >= kStatsIntervalMicros) || since >= kHeartbeatMicros) {
+    proto::TimingInfo t;
+    t.captureToEncodedMicros = encodeCount_ ? static_cast<uint32_t>(encodeSum_ / encodeCount_) : 0;
+    const int64_t n = sendDelayCount_.exchange(0);
+    const int64_t sum = sendDelaySum_.exchange(0);
+    t.encodedToSentMicros = n ? static_cast<uint32_t>(sum / n) : 0;
+    t.rttMillis = static_cast<uint16_t>(rttMillis_);
+    t.lowLatency = video_.lowLatency;
+    t.framesSent = framesSent_;
+    t.pictures = pictures_;
+    encodeSum_ = encodeCount_ = 0;
+    framesAtLastTiming_ = framesSent_;
+    lastTimingMicros_ = now;
+    Send(proto::Timing(t));
+  }
+}
+
+void Session::End(proto::ByeReason reason, const std::string& detail) {
+  if (closed_) return;
+  Send(proto::Bye(reason, detail));
+  Close();
+}
+
+void Session::Close() {
+  if (closed_) return;
+  closed_ = true;
+  if (ports_.input) ports_.input->ReleaseAll();
+  if (ports_.video && video_.ok) ports_.video->Stop();
+  if (ports_.close) ports_.close();
+}
+
+}  // namespace shs

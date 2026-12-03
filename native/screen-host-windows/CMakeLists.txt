@@ -13,12 +13,17 @@ endif()
 # Platform-independent pieces: built and tested everywhere.
 add_library(screen_host_core STATIC
   src/nal.cpp
+  src/input_map.cpp
+  src/protocol.cpp
+  src/rate.cpp
+  src/session.cpp
+  src/ticket.cpp
   src/video_math.cpp
 )
 target_include_directories(screen_host_core PUBLIC include)
 
 enable_testing()
-add_executable(screen_host_tests tests/test_main.cpp)
+add_executable(screen_host_tests tests/runner.cpp tests/test_main.cpp tests/test_protocol.cpp tests/test_ticket.cpp tests/test_input.cpp tests/test_rate.cpp tests/test_session.cpp)
 target_link_libraries(screen_host_tests PRIVATE screen_host_core)
 add_test(NAME screen_host_tests COMMAND screen_host_tests)
 
@@ -29,13 +34,31 @@ if(WIN32)
     src/capture_dxgi.cpp
     src/convert_d3d.cpp
     src/encoder_mf.cpp
+    src/ticket_watcher_win.cpp
+    src/input_win.cpp
+    src/server_win.cpp
+    src/cursor_win.cpp
+    src/pipeline_win.cpp
+    src/host_win.cpp
   )
   target_include_directories(screen_host_win PUBLIC include)
-  target_link_libraries(screen_host_win PUBLIC screen_host_core d3d11 dxgi mfplat mfuuid strmiids ole32)
+  target_link_libraries(screen_host_win PUBLIC screen_host_core d3d11 dxgi mfplat mfuuid strmiids ole32 advapi32 user32 ws2_32 windowscodecs wtsapi32 bcrypt)
 
   # The bench runs as a GUI-subsystem program so a scheduled task in the
   # signed-in session shows no console window; it writes its result with --out.
   add_executable(screen_host_bench WIN32 bench/bench_main.cpp bench/animate.cpp)
   target_link_libraries(screen_host_bench PRIVATE screen_host_win user32 gdi32 winmm)
   target_link_options(screen_host_bench PRIVATE /ENTRY:mainCRTStartup)
+
+  # Test tools: the host on its own (GUI subsystem: no console window when a
+  # scheduled task starts it) and an engine C probe client.
+  add_executable(screen_host_run WIN32 tools/host_run.cpp)
+  target_link_libraries(screen_host_run PRIVATE screen_host_win)
+  target_link_options(screen_host_run PRIVATE /ENTRY:wmainCRTStartup)
+  add_executable(screen_host_probe tools/probe.cpp)
+  target_link_libraries(screen_host_probe PRIVATE screen_host_win)
+
+  target_sources(screen_host_tests PRIVATE tests/test_ticket_watcher_win.cpp tests/test_input_win.cpp tests/test_server_win.cpp tests/test_cursor.cpp
+    tests/test_host_win.cpp)
+  target_link_libraries(screen_host_tests PRIVATE screen_host_win advapi32)
 endif()
