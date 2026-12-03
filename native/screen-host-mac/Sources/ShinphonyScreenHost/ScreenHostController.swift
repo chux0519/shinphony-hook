@@ -11,6 +11,8 @@ public protocol ScreenHostServing: AnyObject {
   func start()
   func stop()
   func arm(token: String, nonce: String) -> Bool
+  /// The Mac's desktop for the session now and the ones to come (0x8E).
+  func setDesktop(_ state: ScreenHostDesktopState)
 }
 
 public extension ScreenHostServing {
@@ -41,7 +43,8 @@ public struct ScreenHostEnvironment {
     accessibility: { MacScreenHostPermissions.accessibility },
     locked: {
       let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-      return (session?["CGSSessionScreenIsLocked"] as? Bool) ?? false
+      let onConsole = (session?["kCGSSessionOnConsoleKey"] as? Bool) ?? true
+      return ((session?["CGSSessionScreenIsLocked"] as? Bool) ?? false) || !onConsole
     },
     makeServer: {
       let sink = CGEventInputSink(display: .zero, videoSize: (0, 0))
@@ -105,6 +108,7 @@ public final class ScreenHostController {
   private var server: ScreenHostServing?
   private var running = false
   private var observers: [NSObjectProtocol] = []
+  private var workspaceObservers: [NSObjectProtocol] = []
 
   /// Called after every status change (any thread), for the app's UI.
   public var onChange: (() -> Void)?
@@ -138,6 +142,12 @@ public final class ScreenHostController {
         [weak self] _ in self?.refresh()
       })
     }
+    let workspace = NSWorkspace.shared.notificationCenter
+    for name in [NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+      workspaceObservers.append(workspace.addObserver(forName: name, object: nil, queue: nil) {
+        [weak self] _ in self?.refresh()
+      })
+    }
     refresh()
   }
 
@@ -145,6 +155,8 @@ public final class ScreenHostController {
   public func shutdown() {
     observers.forEach(DistributedNotificationCenter.default().removeObserver)
     observers = []
+    workspaceObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+    workspaceObservers = []
     watcher.stop()
     lock.lock()
     running = false
@@ -173,6 +185,8 @@ public final class ScreenHostController {
     lock.lock()
     defer { lock.unlock() }
     guard running else { return }
+    let locked = environment.locked()
+    server?.setDesktop(locked ? .locked : .active)
     let port = server?.listeningPort ?? 0
     status.write([
       "v": 1,
@@ -182,7 +196,7 @@ public final class ScreenHostController {
       "listening": port > 0,
       "port": port,
       "permissions": ["screen": environment.screenRecording(), "input": environment.accessibility()],
-      "desktop": environment.locked() ? "locked" : "active",
+      "desktop": locked ? "locked" : "active",
     ])
     onChange?()
   }

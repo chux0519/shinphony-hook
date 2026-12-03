@@ -110,6 +110,17 @@ public final class ScreenHostServer {
     }
   }
 
+  private var desktop = ScreenHostDesktopState.active
+
+  /// The Mac was locked, switched to another user or came back: tells the
+  /// connected session and every later one.
+  public func setDesktop(_ state: ScreenHostDesktopState) {
+    queue.async { [self] in
+      desktop = state
+      session?.0.setDesktop(state)
+    }
+  }
+
   /// Clipboard from the Mac to the connected client.
   public func sendClipboard(_ text: String) {
     queue.async { [self] in session?.0.sendClipboard(text) }
@@ -142,6 +153,7 @@ public final class ScreenHostServer {
       caret: makeCaret(),
       send: { data, done in connection.send(content: data, completion: .contentProcessed { _ in done() }) })
     box.session = s
+    s.setDesktop(desktop)
     s.onClose = { [weak self, weak connection] in
       self?.queue.async {
         self?.release(box.pending); box.pending = false

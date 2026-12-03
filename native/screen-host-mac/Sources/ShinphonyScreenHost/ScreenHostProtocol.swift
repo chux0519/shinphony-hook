@@ -8,6 +8,8 @@ public enum ScreenHostCodec: UInt8, Sendable {
   case h264 = 2
 }
 
+/// 0x8E: the host's desktop. While it is not active the host sends no frames
+/// and drops input; the heartbeat goes on.
 public enum ScreenHostDesktopState: UInt8, Sendable {
   case active = 0, locked = 1, secure = 2
 }
@@ -147,7 +149,7 @@ public enum ScreenHostMessage: Equatable, Sendable {
       p.be(keysym); p.append(down ? 1 : 0)
     case let .clipboard(text), let .hostClipboard(text), let .text(text):
       p.append(Data(text.utf8))
-    case .keyframeRequest, .accepted, .pause, .resume, .desktopState:
+    case .keyframeRequest, .accepted, .pause, .resume:
       break
     case let .settings(preset, maxBitsPerSecond, maxFps, maxWidth, maxHeight):
       p.append(preset); p.be(maxBitsPerSecond); p.append(maxFps); p.be(maxWidth); p.be(maxHeight)
@@ -172,6 +174,8 @@ public enum ScreenHostMessage: Equatable, Sendable {
       p.be(x); p.be(y); p.be(w); p.be(h)
     case let .caretWatch(on):
       p.append(on ? 1 : 0)
+    case let .desktopState(state):
+      p.append(state.rawValue)
     case let .caret(x, y, w, h, source):
       p.be(x); p.be(y); p.be(w); p.be(h); p.append(source)
     case let .timing(encode, queue, rtt, lowLatency, framesSent, pictures):
@@ -247,6 +251,9 @@ public enum ScreenHostMessage: Equatable, Sendable {
       let bps = try r.u32(), width = try r.u16(), height = try r.u16(), qp = try r.u8()
       m = .stats(ScreenHostStats(targetBitsPerSecond: bps, width: width, height: height, refineMaxQP: qp,
                                  frames: try r.u32(), refines: try r.u32(), bytes: try r.u64()))
+    case 0x8E:
+      guard let state = ScreenHostDesktopState(rawValue: try r.u8()) else { throw ScreenHostProtocolError.malformed }
+      m = .desktopState(state)
     case 0x8F:
       guard let reason = ScreenHostByeReason(rawValue: try r.u8()) else { throw ScreenHostProtocolError.malformed }
       m = .bye(reason: reason, detail: try r.string(r.remaining))
