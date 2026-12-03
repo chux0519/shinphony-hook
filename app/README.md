@@ -119,6 +119,15 @@ replaces itself:
   requirement (bundle id + `teamId`) and `spctl` (notarized). A fresh install
   goes to `~/Applications`.
 - Windows: unsigned for now (integrity from TUF).
+  The release zip comes from `tool/release_windows.ps1 <commit> <out-dir>
+  -BuildNumber <n> -Release` on a Windows machine with Flutter 3.47.9: it builds
+  the commit in a clean worktree and writes
+  `shinphony-hook-app-<short>+<n>-windows-<arch>.zip` (the runner folder in one
+  top folder `Shinphony Hook`), its `.sha256` and `manifest.json`.
+  `tool/verify_windows_release.ps1` checks such a zip: layout,
+  `shinphony_hook_app.exe` and `flutter_windows.dll`, the PE machine and the
+  VERSIONINFO ProductVersion `<short>+<n>`. Tests:
+  `tool/test_release_windows.ps1` (builds nothing).
 - Refused while a remote screen session is open (`status.json` `session`) and
   when `minHook` is above this Hook.
 - Tests and CI only: `SHINPHONY_HOOK_APP_DIR=<absolute directory>` makes the
