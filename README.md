@@ -33,8 +33,8 @@ check the signed release hashes, and rebuild the released binaries.
 | `deploy/` | the pinned TUF root and bootstrap public key |
 | `site/` | the `shinphony.app` Worker behind `/pair` and `/hook` |
 | `worker/` | the Cloudflare push relay Worker |
-| `server/` | shared relay cores used by `worker/` (the retired VPS entrypoints are not published) |
-| `tool/` | build, release verification and export tooling |
+| `server/` | shared relay cores used by `worker/`, and the Node relay runtime the tests replay against (deploy scripts and server configuration are not published) |
+| `tool/` | release build and verification, the scrub gate, the relay replay scripts |
 | `docs/` | architecture and verification notes |
 
 ## Build and test
@@ -49,7 +49,14 @@ go test ./...                                # Go tests
 go vet ./...
 cd site && npm ci && node --test            # Worker tests
 cd site && sh test/pair_test.sh              # /pair script tests
+python3 tool/scrub_public.py                 # scrub gate (also in CI)
 ```
+
+CI (`.github/workflows/ci.yml`) runs the scrub gate, `go vet`, the short test
+suite with the race detector and the six release builds on every push and pull
+request; the slow generated corpora run on `main`. The tests that replay events
+through the real relay need Node 22.5 or newer (`node:sqlite`) and skip without
+it. Contributor rules are in [AGENTS.md](AGENTS.md).
 
 `tool/bundle.sh <dir>` builds the six release targets with the release flags
 (`-trimpath`, `-buildvcs=false`, stripped, sequence stamped into the binary) and

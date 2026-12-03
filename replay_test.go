@@ -276,19 +276,32 @@ type replayRelay struct {
 
 func startReplayRelay(t *testing.T) *replayRelay {
 	t.Helper()
-	node, err := exec.LookPath("node")
-	if err != nil {
+	node, ok := relayOracle("relay_replay.mjs")
+	if !ok {
 		return nil
 	}
 	cmd := exec.Command(node, filepath.Join("tool", "relay_replay.mjs"))
 	in, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()
 	cmd.Stderr = os.Stderr
-	if err = cmd.Start(); err != nil {
+	if err := cmd.Start(); err != nil {
 		t.Fatalf("relay: %v", err)
 	}
 	t.Cleanup(func() { in.Close(); cmd.Wait() })
 	return &replayRelay{in: in, out: bufio.NewReader(out)}
+}
+
+// relayOracle reports node and whether tool/<script> exists: the relay oracle
+// needs both, and a checkout without the script runs like one without node.
+func relayOracle(script string) (string, bool) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		return "", false
+	}
+	if _, err := os.Stat(filepath.Join("tool", script)); err != nil {
+		return "", false
+	}
+	return node, true
 }
 
 func (r *replayRelay) answer(body []byte) (int, []byte, error) {
@@ -687,4 +700,12 @@ func validateRecord(r traceRecord) string {
 		return "layer " + r.Layer
 	}
 	return ""
+}
+
+// The relay oracle scripts may be absent from a checkout (the public tree);
+// then the relay half is skipped like it is without node.
+func TestRelayOracleMissingScriptIsAbsent(t *testing.T) {
+	if _, ok := relayOracle("no_such_oracle.mjs"); ok {
+		t.Fatal("a missing oracle script must count as absent")
+	}
 }

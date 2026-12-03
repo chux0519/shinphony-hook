@@ -1,0 +1,40 @@
+# Hook App (Flutter, app/): analyze and unit tests. No secrets; runs only when
+# the app or this workflow changes.
+name: App
+
+on:
+  push:
+    branches: ["**"]
+    paths: ["app/**", ".github/workflows/app.yml"]
+  pull_request:
+    paths: ["app/**", ".github/workflows/app.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v5
+      # Native assets (cnativeapi) build against GTK 3, X11 and Xi on Linux.
+      - name: Linux desktop build dependencies
+        working-directory: .
+        run: sudo apt-get update -q && sudo apt-get install -y -q pkg-config libgtk-3-dev libx11-dev libxi-dev
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.x
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
