@@ -18,8 +18,10 @@ stand alone there (so 'host' does not match 'hosts'), an entry such as
 '198.51.' matches as a prefix. Without a denylist only the general rules run,
 which is what CI does.
 
-When scanning a tree, .git, build, node_modules and .wrangler are skipped, as
-are binary files and DER certificates.
+When scanning a tree inside a git work tree, the files are the ones git would
+commit (tracked, staged, and new files that are not ignored); elsewhere, such
+as an export, every file. Either way .git, build, node_modules and .wrangler
+are skipped, as are binary files and DER certificates.
 """
 import argparse
 import ipaddress
@@ -159,19 +161,43 @@ def scan_file(path, deny):
     return scan_text(path, text, deny, path.name.endswith('_test.go'))
 
 
-def files(root):
+def git_files(root):
+    """Files git would commit under root (tracked, staged, new and not
+    ignored), or None outside a work tree."""
+    try:
+        inside = subprocess.run(['git', '-C', str(root), 'rev-parse', '--is-inside-work-tree'],
+                                capture_output=True, text=True)
+        if inside.returncode != 0 or inside.stdout.strip() != 'true':
+            return None
+        out = subprocess.run(['git', '-C', str(root), 'ls-files', '-z', '--cached', '--others',
+                              '--exclude-standard'], capture_output=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    names = {os.fsdecode(n) for n in out.split(b'\0') if n}
+    return [Path(root) / n for n in sorted(names)]
+
+
+def walked_files(root):
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
         for name in sorted(filenames):
-            path = Path(dirpath) / name
-            if name in SKIP_DIRS or path.suffix in SKIP_SUFFIXES or path.is_symlink():
+            yield Path(dirpath) / name
+
+
+def files(root):
+    """Inside a git work tree: what git would commit (ignored and generated
+    files are not part of the repo); elsewhere (an export): every file."""
+    listed = git_files(root)
+    for path in listed if listed is not None else walked_files(root):
+        if (set(path.relative_to(root).parts) & SKIP_DIRS or path.suffix in SKIP_SUFFIXES
+                or path.is_symlink() or not path.is_file()):
+            continue
+        try:
+            if b'\0' in path.read_bytes()[:8192]:
                 continue
-            try:
-                if b'\0' in path.read_bytes()[:8192]:
-                    continue
-            except OSError:
-                continue
-            yield path
+        except OSError:
+            continue
+        yield path
 
 
 def scan(root, deny=None):
