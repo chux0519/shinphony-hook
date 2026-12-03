@@ -22,7 +22,11 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   await windowManager.ensureInitialized();
 
-  final cli = locateHookCli(env: Platform.environment, home: platformHome(), windows: Platform.isWindows);
+  final cli = locateHookCli(
+      env: Platform.environment,
+      home: platformHome(),
+      windows: Platform.isWindows,
+      serviceDefinition: platformServiceDefinition);
   final host = await MethodChannelScreenHost.connect();
   final model = HookModel(cli == null ? null : HookCli(cli),
       host: host, login: platformLoginItem(), macos: Platform.isMacOS);

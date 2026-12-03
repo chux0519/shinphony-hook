@@ -9,6 +9,7 @@ import 'models.dart';
 abstract interface class HookSource {
   String get cliPath;
   Future<String> version();
+  Future<BuildInfo> buildInfo();
   Future<ScreenStatus> screenStatus();
   Future<List<Pairing>> pairings();
 
@@ -77,6 +78,9 @@ class HookCli implements HookSource {
 
   @override
   Future<String> version() async => (await _out(['version'])).trim();
+
+  @override
+  Future<BuildInfo> buildInfo() async => BuildInfo.fromJson(await _json(['build-info']));
 
   @override
   Future<ScreenStatus> screenStatus() async => ScreenStatus.fromJson(await _json(['screen', 'status', '--json']));

@@ -7,6 +7,24 @@ import '../login_item.dart';
 import '../models.dart';
 import '../tokens.dart';
 
+/// …/shinphony-hook-e8d62b92 for a managed binary, else the path itself.
+String shortBinary(String path) {
+  final m = RegExp(r'[\\/](shinphony-hook-[0-9a-f]{8})[0-9a-f]{56}(\.exe)?$').firstMatch(path);
+  return m == null ? path : '…/${m.group(1)}';
+}
+
+/// "13:00" today, "Dec 1 13:00" this year, else "2025-12-01".
+String friendlyTime(DateTime? t, {DateTime? now}) {
+  if (t == null) return '';
+  final l = t.toLocal();
+  final n = (now ?? DateTime.now()).toLocal();
+  String two(int v) => v.toString().padLeft(2, '0');
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  if (l.year == n.year && l.month == n.month && l.day == n.day) return '${two(l.hour)}:${two(l.minute)}';
+  if (l.year == n.year) return '${months[l.month - 1]} ${l.day} ${two(l.hour)}:${two(l.minute)}';
+  return '${l.year}-${two(l.month)}-${two(l.day)}';
+}
+
 String shortTime(DateTime? t) {
   if (t == null) return '';
   final l = t.toLocal();
@@ -66,11 +84,27 @@ class StatusView extends StatelessWidget {
         const Text('Status', style: Tok.pageTitle),
         const SectionLabel('Hook'),
         TokCard(
-          child: Row(children: [
-            StatusDot(model.version != null ? Tok.success : Tok.text3),
-            const SizedBox(width: Tok.md),
-            const Expanded(child: Text('Version', style: Tok.body)),
-            Text(model.version ?? 'Unknown', style: Tok.secondary),
+          child: Column(children: [
+            Row(children: [
+              StatusDot(model.version != null ? Tok.success : Tok.text3),
+              const SizedBox(width: Tok.md),
+              const Expanded(child: Text('Release', style: Tok.body)),
+              Text(model.build?.release ?? (model.version == null ? 'Unknown' : '${model.version} (development build)'),
+                  style: Tok.secondary),
+            ]),
+            const SizedBox(height: Tok.sm),
+            Row(children: [
+              const SizedBox(width: 8 + Tok.md),
+              const Expanded(child: Text('In use', style: Tok.caption)),
+              Flexible(
+                flex: 3,
+                child: Tooltip(
+                  message: model.source?.cliPath ?? '',
+                  child: Text(shortBinary(model.source?.cliPath ?? ''),
+                      maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.end, style: Tok.caption),
+                ),
+              ),
+            ]),
           ]),
         ),
         if (model.login != null && model.loginState != LoginItemState.unsupported) ...[
@@ -128,16 +162,27 @@ class StatusView extends StatelessWidget {
     if (yes == true) await model.retirePairing(p.profile);
   }
 
-  Widget _pairing(BuildContext context, Pairing p) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+  Widget _pairing(BuildContext context, Pairing p) => Row(children: [
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(p.profile, style: Tok.body),
+            // The phone's tag is never shown and no name is stored: the paired
+            // date names the row, the short id tells two apart.
+            Text(p.created == null ? 'Phone' : 'Phone paired ${friendlyTime(p.created)}',
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: Tok.body),
             const SizedBox(height: 2),
-            Text([if (p.lane.isNotEmpty) p.lane, if (p.private) 'private', if (p.created != null) 'paired ${shortTime(p.created)}'].join(' · '),
+            Text(
+                [
+                  if (p.lane.isNotEmpty) p.lane,
+                  if (p.private) 'private',
+                  p.profile.length > 8 ? p.profile.substring(0, 8) : p.profile,
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: Tok.caption),
           ]),
         ),
-        if (p.lastCode != null) Text('Last: ${p.lastCode} ${shortTime(p.lastAt)}', style: Tok.secondary),
+        if (p.lastCode != null)
+          Text('Last: ${p.lastCode} ${friendlyTime(p.lastAt)}', maxLines: 1, style: Tok.secondary),
         const SizedBox(width: Tok.sm),
         TextButton(
           key: Key('retire-${p.profile}'),
