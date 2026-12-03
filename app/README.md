@@ -93,6 +93,39 @@ Success is shown only once the running service reports the new release
 (`status`: `releaseSequence`); a download or an applied binary alone is not
 success. Afterwards the app finds the CLI again (the new `cli.json`).
 
+## Hook App updates
+
+The app itself ships in Hook's signed (TUF) release as `app/darwin-universal`
+and `app/windows-<arch>`. The target's custom metadata:
+`{"kind":"app","platform","version":"<CFBundleShortVersionString>+<CFBundleVersion>","sequence":<release sequence>,"apiVersion":1,"bundleId","teamId","minHook"}`
+(`teamId` and `bundleId` come from the release's own pin; `minHook` 0 = any Hook
+that has the `app` command). The CLI installs and updates it; the app never
+replaces itself:
+
+| Command | Does |
+|---|---|
+| `app status --json` | installed, path, version, `known` (+ `sequence`, `sha256` from the record), and the `last` install/update result |
+| `app check --json` | signed metadata only: `available`, `availableVersion`, `updateAvailable` |
+| `app install --json` / `app update --json` | download (TUF hash), unpack beside the app, verify, quit the running app, swap folders (previous kept as `.<name>.old`), start it with `--background --state-dir`, then wait up to 30 s for its host to rewrite `status.json`; otherwise put the previous app back and start it |
+
+- Installed identity = the CLI's record `<state>/updates/hook-app.json`
+  (`path`, target `sha256`, release `sequence`, `version`), written after a
+  healthy install/update. `app update` installs when the signed target's sha256
+  differs from the recorded one **and** its sequence is newer. An app without a
+  record for its path (installed by hand) is unknown and is offered the release.
+- `CFBundleVersion` is the app's own build number (display and checks only):
+  macOS verification = bundle id, the bundle's version equal to the signed
+  `version`, `codesign --verify --deep --strict` against the designated
+  requirement (bundle id + `teamId`) and `spctl` (notarized). A fresh install
+  goes to `~/Applications`.
+- Windows: unsigned for now (integrity from TUF).
+- Refused while a remote screen session is open (`status.json` `session`) and
+  when `minHook` is above this Hook.
+
+*Update now* in the app updates Hook first (verified as above), then starts
+`app update` detached; the app quits, restarts on the new release and shows the
+recorded result.
+
 ## Channels to the runner
 
 The native runner answers two method channels. Every method returns `null`

@@ -14,12 +14,20 @@ class UpdatesCard extends StatelessWidget {
   (String, Color)? _line(Updates u) => switch (u.phase) {
         UpdatePhase.idle => u.message == null ? null : (u.message!, Tok.danger),
         UpdatePhase.checking => ('Checking…', Tok.text2),
-        UpdatePhase.available => ('${_seq(u.available)} is available (installed ${_seq(u.installed)}).', Tok.text),
+        UpdatePhase.available => (
+            [
+              if ((u.available ?? 0) > u.installed) 'Hook ${_seq(u.available)} is available (installed ${_seq(u.installed)}).',
+              if (u.appInstalled && u.appUpdateAvailable)
+                'App ${u.appAvailableVersion ?? 'update'} is available (installed ${u.appVersion ?? 'unknown'}).',
+            ].join('\n'),
+            Tok.text
+          ),
         UpdatePhase.upToDate => ('Up to date (${_seq(u.installed)}).', Tok.text2),
         UpdatePhase.updating => ('Downloading, verifying and installing…', Tok.text2),
         UpdatePhase.verifying => ('Waiting for Hook to restart on ${_seq(u.available)}…', Tok.text2),
         UpdatePhase.done => ('Updated to ${_seq(u.installed)} and running.', Tok.success),
         UpdatePhase.failed => (u.message ?? 'Update failed.', Tok.danger),
+        UpdatePhase.appRestarting => ('Installing the app update; Shinphony Hook restarts in a moment…', Tok.text2),
       };
 
   @override
@@ -50,6 +58,11 @@ class UpdatesCard extends StatelessWidget {
                   child: const Text('Update now'),
                 ),
             ]),
+            if (u.appLastMessage != null && u.phase == UpdatePhase.idle) ...[
+              const SizedBox(height: Tok.sm),
+              Text(u.appLastMessage!,
+                  style: Tok.secondary.copyWith(color: u.appLastMessage!.startsWith('App updated') ? Tok.success : Tok.warning)),
+            ],
             if (line != null) ...[
               const SizedBox(height: Tok.sm),
               Text(line.$1, style: Tok.secondary.copyWith(color: line.$2)),

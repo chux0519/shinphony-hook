@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'hook_cli.dart';
 
-enum UpdatePhase { idle, checking, available, upToDate, updating, verifying, done, failed }
+enum UpdatePhase { idle, checking, available, upToDate, updating, verifying, done, failed, appRestarting }
 
 /// Hook's own updates, through the CLI: `update --json` (switch, installed),
 /// `update --check --json`, `update --now --json`, `update --auto on|off`.
@@ -19,7 +19,28 @@ class Updates extends ChangeNotifier {
   final Duration verifyFor;
 
   Updates(this.cli,
-      {this.poll = const Duration(seconds: 2), this.verifyFor = const Duration(seconds: 90), this.onUpdated});
+      {this.poll = const Duration(seconds: 2),
+      this.verifyFor = const Duration(seconds: 90),
+      this.onUpdated,
+      Future<void> Function(List<String> args)? detach})
+      // ignore: prefer_initializing_formals
+      : _detach = detach;
+
+  final Future<void> Function(List<String> args)? _detach;
+  Future<void> detach(List<String> args) => (_detach ?? cli.startDetached)(args);
+
+  // The Hook App itself (`app status|check|update`), from the same release.
+  bool appSupported = false;
+  bool appInstalled = false;
+
+  /// The app's own version (`<short>+<build>`); its release sequence only when
+  /// Hook installed it (an app installed by hand is unknown).
+  String? appVersion;
+  String? appAvailableVersion;
+  bool appUpdateAvailable = false;
+
+  /// The recorded outcome of an app update that ran while this app restarted.
+  String? appLastMessage;
 
   /// Called once the service runs the new release.
   final void Function()? onUpdated;
@@ -66,8 +87,51 @@ class Updates extends ChangeNotifier {
     } catch (e) {
       message = '$e';
     }
+    await _loadApp();
     loaded = true;
     notifyListeners();
+  }
+
+  Future<void> _loadApp() async {
+    try {
+      final j = await cli.runJson(['app', 'status', '--json']);
+      appSupported = true;
+      appInstalled = j['installed'] == true;
+      appVersion = j['version'] is String && (j['version'] as String).isNotEmpty ? j['version'] as String : null;
+      final last = j['last'];
+      appLastMessage = null;
+      if (last is Map && last['at'] is int &&
+          DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch((last['at'] as int) * 1000)) <
+              const Duration(minutes: 15)) {
+        final v = last['version'] is String && (last['version'] as String).isNotEmpty
+            ? last['version'] as String
+            : 'hook-v${last['sequence']}';
+        appLastMessage = switch (last['result']) {
+          'updated' || 'installed' => 'App updated to $v.',
+          'rolled_back' => 'The app update to $v did not start; the previous app is back.',
+          _ => 'App update failed: ${last['code']}.',
+        };
+      }
+    } catch (_) {
+      appSupported = false;
+    }
+  }
+
+  /// The app's own update, when there is one: started detached because the
+  /// update quits this app and starts the new one.
+  Future<bool> _startAppUpdate() async {
+    if (!appSupported || !appInstalled) return false;
+    try {
+      final j = await cli.runJson(['app', 'check', '--json']);
+      appAvailableVersion = j['availableVersion'] is String ? j['availableVersion'] as String : null;
+      appUpdateAvailable = j['updateAvailable'] == true;
+      if (!appUpdateAvailable) return false;
+      await detach(['app', 'update', '--json']);
+      _set(UpdatePhase.appRestarting);
+      return true;
+    } catch (_) {
+      return false; // no app release yet: Hook only
+    }
   }
 
   Future<void> check() async {
@@ -76,7 +140,18 @@ class Updates extends ChangeNotifier {
     try {
       final j = await cli.runJson(['update', '--check', '--json']);
       available = j['available'] is int ? j['available'] as int : null;
-      _set(j['updateAvailable'] == true ? UpdatePhase.available : UpdatePhase.upToDate);
+      var any = j['updateAvailable'] == true;
+      if (appSupported && appInstalled) {
+        try {
+          final a = await cli.runJson(['app', 'check', '--json']);
+          appAvailableVersion = a['availableVersion'] is String ? a['availableVersion'] as String : null;
+          appUpdateAvailable = a['updateAvailable'] == true;
+          any = any || appUpdateAvailable;
+        } catch (_) {
+          appUpdateAvailable = false; // no app release yet
+        }
+      }
+      _set(any ? UpdatePhase.available : UpdatePhase.upToDate);
     } catch (e) {
       _set(UpdatePhase.failed, 'Could not check: $e');
     }
@@ -104,7 +179,7 @@ class Updates extends ChangeNotifier {
         target = j['available'] is int ? j['available'] as int : 0;
         if (j['updated'] != true) {
           available = target;
-          _set(UpdatePhase.upToDate);
+          if (!await _startAppUpdate()) _set(UpdatePhase.upToDate);
           return;
         }
       } else {
@@ -145,6 +220,8 @@ class Updates extends ChangeNotifier {
           runningExecutable = j['executable'] is String ? j['executable'] as String : null;
           _set(UpdatePhase.done);
           onUpdated?.call();
+          // Hook first, then the app (it may need this Hook).
+          await _startAppUpdate();
           return;
         }
       } catch (_) {

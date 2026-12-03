@@ -83,7 +83,7 @@ var superviseWorker = supervise
 // generic argument-count check in run() leaves them alone.
 func validatesOwnArgs(command string) bool {
 	switch command {
-	case "check-update", "pairings", "update":
+	case "check-update", "pairings", "update", "app":
 		return true
 	}
 	return false
@@ -255,6 +255,10 @@ func run() error {
 			return e
 		}
 		return checkUpdate(*dir, *creds, min)
+	}
+	if args[0] == "app" {
+		// The Hook App from the signed release: status, install, update.
+		return appCLI(*dir, args[1:], os.Stdout)
 	}
 	if args[0] == "update" {
 		// The Hook App's buttons: status, the switch, check and update now.

@@ -70,6 +70,13 @@ class HookCli implements HookSource {
     return '${r.stdout}';
   }
 
+  /// Starts a command that outlives this app (no pipes: the app may quit
+  /// while it runs, e.g. `app update`).
+  Future<void> startDetached(List<String> args) async {
+    await Process.start(cliPath, [if (stateDir != null) ...['--state-dir', stateDir!], ...args],
+        mode: ProcessStartMode.detached);
+  }
+
   /// Runs a JSON command (an error answer {"error": code} comes back as a
   /// CliFailure with that code).
   Future<Map<String, dynamic>> runJson(List<String> args, {Duration? timeout}) async {
