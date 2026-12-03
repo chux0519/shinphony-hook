@@ -60,7 +60,7 @@ final class ScreenHostServerTests: XCTestCase {
 
   var port: Int { server.listeningPort }
 
-  /// Arms a fresh token, as a URL handoff would.
+  /// Arms a fresh token, as a ticket handoff would.
   func armed() -> String {
     let token = ScreenHostToken.make()
     nonce += 1

@@ -5,9 +5,9 @@ import XCTest
 @testable import ShinphonyScreenClient
 
 /// Opt-in idle smoke against the screen host running in this account's
-/// Shinphony app (SHINPHONY_SH_REAL_SECONDS set). Hands a fresh token over
-/// with `open -g shinphony://screen-host/start…` as the same user (what the
-/// phone runs over SSH), then tries the host's port range with Hello. Never
+/// Hook App (SHINPHONY_SH_REAL_SECONDS set). Hands a fresh token over as a
+/// ticket in the state dir named by SHINPHONY_SH_STATE_DIR (what
+/// `shinphony-hook screen arm` does for the phone), then tries the host's port range with Hello. Never
 /// prints the token; sends no input.
 final class RealScreenHostTests: XCTestCase {
   private final class Attempt {
@@ -85,6 +85,28 @@ final class RealScreenHostTests: XCTestCase {
       "\(arrivals.count) frames"
   }
 
+  /// Writes the ticket the way `shinphony-hook screen arm` does and waits for
+  /// the host's ack.
+  private func handOver(token: String, nonce: String) throws {
+    guard let state = ProcessInfo.processInfo.environment["SHINPHONY_SH_STATE_DIR"] else {
+      throw XCTSkip("SHINPHONY_SH_STATE_DIR not set")
+    }
+    let tickets = URL(fileURLWithPath: state).appendingPathComponent("screen-host/tickets")
+    let temp = tickets.appendingPathComponent(".\(nonce).tmp")
+    let body = #"{"v":1,"token":"\#(token)","nonce":"\#(nonce)"}"#
+    XCTAssertTrue(FileManager.default.createFile(atPath: temp.path, contents: Data(body.utf8),
+                                                 attributes: [.posixPermissions: 0o600]))
+    try FileManager.default.moveItem(at: temp, to: tickets.appendingPathComponent("\(nonce).json"))
+    let ack = tickets.appendingPathComponent("\(nonce).ack")
+    let deadline = Date().addingTimeInterval(5)
+    while !FileManager.default.fileExists(atPath: ack.path) && Date() < deadline {
+      RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    }
+    let answer = try String(contentsOf: ack, encoding: .utf8)
+    try? FileManager.default.removeItem(at: ack)
+    XCTAssertEqual(answer, #"{"v":1,"ok":true}"#, "host ack")
+  }
+
   func testScreenHostRealIdleSmoke() throws {
     let env = ProcessInfo.processInfo.environment
     guard let secondsText = env["SHINPHONY_SH_REAL_SECONDS"], let seconds = Double(secondsText) else {
@@ -95,12 +117,7 @@ final class RealScreenHostTests: XCTestCase {
     let token = ScreenHostToken.make()
     let nonce = String(ScreenHostToken.make().prefix(16))
     let started = Date()
-    let open = Process()
-    open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-    open.arguments = ["-g", "shinphony://screen-host/start?v=1&token=\(token)&nonce=\(nonce)"]
-    try open.run()
-    open.waitUntilExit()
-    XCTAssertEqual(open.terminationStatus, 0, "open -g")
+    try handOver(token: token, nonce: nonce)
 
     func pump(_ s: Double) { RunLoop.current.run(until: Date().addingTimeInterval(s)) }
     var found: (port: Int, attempt: Attempt)?
@@ -160,7 +177,7 @@ final class RealScreenHostTests: XCTestCase {
     attempt.lock.lock()
     let stats = attempt.recorder.read { $0.stats.last }
     let summary = """
-      real-host: port \(found!.port), connected \(handoffMs) ms after open, \
+      real-host: port \(found!.port), connected \(handoffMs) ms after the ticket, \
       first frame \(firstFrameMs.map { "\($0) ms" } ?? "none"), \
       decoded \(attempt.recorder.read { $0.frames }) frames in \(String(format: "%.1f", elapsed)) s \
       (\(String(format: "%.1f", Double(attempt.recorder.read { $0.frames }) / elapsed)) fps), \
@@ -191,11 +208,7 @@ final class RealScreenHostTests: XCTestCase {
     guard env["SHINPHONY_SH_REAL_REGION"] != nil else { throw XCTSkip("real region check not requested") }
     let token = ScreenHostToken.make()
     let nonce = String(ScreenHostToken.make().prefix(16))
-    let open = Process()
-    open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-    open.arguments = ["-g", "shinphony://screen-host/start?v=1&token=\(token)&nonce=\(nonce)"]
-    try open.run()
-    open.waitUntilExit()
+    try handOver(token: token, nonce: nonce)
     func pump(_ s: Double) { RunLoop.current.run(until: Date().addingTimeInterval(s)) }
     var attempt: Attempt?
     let started = Date()
@@ -258,11 +271,7 @@ final class RealScreenHostTests: XCTestCase {
     guard env["SHINPHONY_SH_REAL_CARET"] != nil else { throw XCTSkip("real caret check not requested") }
     let token = ScreenHostToken.make()
     let nonce = String(ScreenHostToken.make().prefix(16))
-    let open = Process()
-    open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-    open.arguments = ["-g", "shinphony://screen-host/start?v=1&token=\(token)&nonce=\(nonce)"]
-    try open.run()
-    open.waitUntilExit()
+    try handOver(token: token, nonce: nonce)
     func pump(_ s: Double) { RunLoop.current.run(until: Date().addingTimeInterval(s)) }
     var attempt: Attempt?
     let started = Date()
@@ -313,11 +322,7 @@ final class RealScreenHostTests: XCTestCase {
     guard ready() else { throw XCTSkip("bench text window is not key; nothing typed") }
     let token = ScreenHostToken.make()
     let nonce = String(ScreenHostToken.make().prefix(16))
-    let open = Process()
-    open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-    open.arguments = ["-g", "shinphony://screen-host/start?v=1&token=\(token)&nonce=\(nonce)"]
-    try open.run()
-    open.waitUntilExit()
+    try handOver(token: token, nonce: nonce)
     var attempt: Attempt?
     let started = Date()
     scan: while Date().timeIntervalSince(started) < 15 {

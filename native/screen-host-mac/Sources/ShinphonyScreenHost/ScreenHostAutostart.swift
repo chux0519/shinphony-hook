@@ -12,9 +12,8 @@ public struct ScreenHostAutostart {
     self.screenRecordingAllowed = screenRecordingAllowed
   }
 
-  /// A URL handoff may arm the host: switched on by the user and Screen
-  /// Recording allowed (no prompt).
-  public var allowsHandoff: Bool { defaults.bool(forKey: Self.key) && screenRecordingAllowed() }
+  /// The user's switch.
+  public var enabled: Bool { defaults.bool(forKey: Self.key) }
 
   public func remember(on: Bool) {
     defaults.set(on, forKey: Self.key)

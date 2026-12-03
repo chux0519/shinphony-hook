@@ -8,7 +8,7 @@ import ScreenCaptureKit
 import os
 
 /// Screen host diagnostics (no content, no secrets).
-let screenHostLog = Logger(subsystem: "net.potafree.shinphony", category: "screen-host")
+let screenHostLog = Logger(subsystem: "net.potafree.shinphony.hook", category: "screen-host")
 
 public enum MacScreenCaptureError: Error {
   case notAllowed

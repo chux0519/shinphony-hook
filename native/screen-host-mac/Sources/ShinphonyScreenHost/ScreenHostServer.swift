@@ -25,7 +25,7 @@ public final class ScreenHostServer {
   public var listeningPort: Int { queue.sync { boundPort } }
   private var boundPort = 0
 
-  /// Arms the client's [token] (single use) from a `shinphony://screen-host/start` handoff; false if the nonce was
+  /// Arms the client's [token] (single use) from a ticket handoff; false if the nonce was
   /// seen before.
   public func arm(token: String, nonce: String) -> Bool {
     queue.sync {

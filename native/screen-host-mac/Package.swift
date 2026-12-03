@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
   name: "ShinphonyScreenHost",
-  platforms: [.macOS(.v12)],
+  platforms: [.macOS("12.3")],
   products: [
     .library(name: "ShinphonyScreenHost", targets: ["ShinphonyScreenHost"]),
     .library(name: "ShinphonyScreenClient", targets: ["ShinphonyScreenClient"]),
