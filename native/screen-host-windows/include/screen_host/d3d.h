@@ -7,6 +7,8 @@
 
 #include <string>
 
+#include "screen_host/clock.h"
+
 namespace shs {
 
 using Microsoft::WRL::ComPtr;
@@ -27,8 +29,5 @@ HRESULT FindPrimaryDisplay(PrimaryDisplay* out);
 HRESULT CreateVideoDevice(IDXGIAdapter1* adapter, ComPtr<ID3D11Device>* device,
                           ComPtr<ID3D11DeviceContext>* context);
 
-// Microseconds from QueryPerformanceCounter.
-int64_t NowMicros();
-int64_t QpcToMicros(int64_t qpc);
 
 }  // namespace shs
