@@ -35,13 +35,15 @@ void ByeAndClose(SOCKET s, proto::ByeReason reason, const std::string& detail) {
 class SessionRunner : public std::enable_shared_from_this<SessionRunner> {
  public:
   SessionRunner(SOCKET s, proto::Reader reader, std::vector<proto::ClientMessage> early, proto::Hello hello,
-                DesktopState desktop, std::function<void(DesktopState)> desktopChanged)
+                DesktopState desktop, std::function<void(DesktopState)> desktopChanged,
+                std::function<DesktopState()> desktopNow)
       : socket_(s),
         reader_(std::move(reader)),
         early_(std::move(early)),
         hello_(std::move(hello)),
         desktop_(desktop),
-        desktopChanged_(std::move(desktopChanged)) {}
+        desktopChanged_(std::move(desktopChanged)),
+        desktopNow_(std::move(desktopNow)) {}
 
   ~SessionRunner() { Join(); }
 
@@ -84,6 +86,7 @@ class SessionRunner : public std::enable_shared_from_this<SessionRunner> {
     ports.video = deps_.video.get();
     ports.input = deps_.input.get();
     ports.desktopChanged = desktopChanged_;
+    ports.desktopNow = desktopNow_;
     session_ = std::make_unique<Session>(std::move(ports));
 
     auto self = shared_from_this();
@@ -205,6 +208,7 @@ class SessionRunner : public std::enable_shared_from_this<SessionRunner> {
   proto::Hello hello_;
   DesktopState desktop_;
   std::function<void(DesktopState)> desktopChanged_;
+  std::function<DesktopState()> desktopNow_;
   SessionDeps deps_;
   std::unique_ptr<Session> session_;
 
@@ -357,7 +361,7 @@ void ScreenServer::PreAuth(SOCKET s) {
       std::vector<proto::ClientMessage> early(std::make_move_iterator(msgs.begin() + 1),
                                               std::make_move_iterator(msgs.end()));
       session_ = std::make_shared<SessionRunner>(s, std::move(reader), std::move(early), *hello,
-                                                 desktop_ ? desktop_() : DesktopState::kActive, desktopChanged_);
+                                                 desktop_ ? desktop_() : DesktopState::kActive, desktopChanged_, desktop_);
       session_->Start(makeDeps_);
     }
     pendingSockets_.erase(std::remove(pendingSockets_.begin(), pendingSockets_.end(), s), pendingSockets_.end());

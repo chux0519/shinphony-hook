@@ -75,6 +75,9 @@ class Session {
     InputSink* input = nullptr;
     // The session's desktop changed (for the host's status file).
     std::function<void(DesktopState)> desktopChanged;
+    // The desktop now; polled while the session waits for an active desktop
+    // before its first capture.
+    std::function<DesktopState()> desktopNow;
   };
 
   static constexpr int64_t kRefineDelayMicros = 300'000;
@@ -83,6 +86,7 @@ class Session {
   static constexpr int64_t kStatsIntervalMicros = 1'000'000;
   static constexpr int64_t kHeartbeatMicros = 2'000'000;
   static constexpr int64_t kLockedTimeoutMicros = 600'000'000;
+  static constexpr int64_t kDesktopPollMicros = 250'000;
 
   explicit Session(Ports ports);
 
@@ -121,6 +125,8 @@ class Session {
   std::atomic<int64_t> inFlight_{0};
 
   bool started_ = false, closed_ = false, paused_ = false;
+  bool videoStarted_ = false;  // capture ran at least once (Welcome sent)
+  int64_t lastDesktopPoll_ = 0;
   int requestW_ = 0, requestH_ = 0;
   int fps_ = 30;
   uint8_t preset_ = 0;
