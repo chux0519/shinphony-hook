@@ -471,3 +471,21 @@ func TestAppStatusReportsTheLastResult(t *testing.T) {
 		t.Fatalf("last = %v", m["last"])
 	}
 }
+
+// When the app does not say its version, status falls back to the version
+// the CLI recorded at install.
+func TestAppStatusFallsBackToTheRecordedVersion(t *testing.T) {
+	dir, f, _ := appTestSetup(t, 2026120301, "v2", nil)
+	f.version = ""
+	installedApp(t, dir, f, "v1", oldSum, 2026113001)
+	m, _ := runAppCLI(t, dir, f.system(t), "status", "--json")
+	if m["version"] != "0.1.0+1" {
+		t.Fatalf("status = %v", m)
+	}
+	// Installed by hand: nothing to fall back to.
+	os.Remove(filepath.Join(dir, "updates", appRecordName))
+	m, _ = runAppCLI(t, dir, f.system(t), "status", "--json")
+	if m["version"] != "" {
+		t.Fatalf("status = %v", m)
+	}
+}
