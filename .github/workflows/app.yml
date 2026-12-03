@@ -13,9 +13,11 @@ on:
 permissions:
   contents: read
 
+# Branches: a new push replaces the running check. main: every commit gets a
+# complete run (a release is cut from a main commit with green CI).
 concurrency:
-  group: app-${{ github.ref }}
-  cancel-in-progress: true
+  group: app-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   app:
