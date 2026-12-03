@@ -14,12 +14,13 @@ endif()
 add_library(screen_host_core STATIC
   src/nal.cpp
   src/protocol.cpp
+  src/ticket.cpp
   src/video_math.cpp
 )
 target_include_directories(screen_host_core PUBLIC include)
 
 enable_testing()
-add_executable(screen_host_tests tests/runner.cpp tests/test_main.cpp tests/test_protocol.cpp)
+add_executable(screen_host_tests tests/runner.cpp tests/test_main.cpp tests/test_protocol.cpp tests/test_ticket.cpp)
 target_link_libraries(screen_host_tests PRIVATE screen_host_core)
 add_test(NAME screen_host_tests COMMAND screen_host_tests)
 
@@ -30,13 +31,17 @@ if(WIN32)
     src/capture_dxgi.cpp
     src/convert_d3d.cpp
     src/encoder_mf.cpp
+    src/ticket_watcher_win.cpp
   )
   target_include_directories(screen_host_win PUBLIC include)
-  target_link_libraries(screen_host_win PUBLIC screen_host_core d3d11 dxgi mfplat mfuuid strmiids ole32)
+  target_link_libraries(screen_host_win PUBLIC screen_host_core d3d11 dxgi mfplat mfuuid strmiids ole32 advapi32)
 
   # The bench runs as a GUI-subsystem program so a scheduled task in the
   # signed-in session shows no console window; it writes its result with --out.
   add_executable(screen_host_bench WIN32 bench/bench_main.cpp bench/animate.cpp)
   target_link_libraries(screen_host_bench PRIVATE screen_host_win user32 gdi32 winmm)
   target_link_options(screen_host_bench PRIVATE /ENTRY:mainCRTStartup)
+
+  target_sources(screen_host_tests PRIVATE tests/test_ticket_watcher_win.cpp)
+  target_link_libraries(screen_host_tests PRIVATE screen_host_win advapi32)
 endif()
