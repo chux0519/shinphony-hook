@@ -7,24 +7,19 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
 )
 
-// macOS: the app is a Developer ID signed, notarized bundle. Its release
-// sequence is CFBundleVersion; a fresh install goes to ~/Applications.
+// macOS: the app is a Developer ID signed, notarized bundle; its version is
+// "<CFBundleShortVersionString>+<CFBundleVersion>" (its own build number). A
+// fresh install goes to ~/Applications.
 func defaultAppSystem(dir string) appSystem {
 	return appSystem{
-		installed: func() (string, int64, bool) {
-			app, ok := screenHostAppPath()
-			if !ok {
-				return "", 0, false
-			}
-			return app, appBundleSequence(app), true
-		},
+		installed: screenHostAppPath,
+		version:   appBundleVersion,
 		installPath: func() (string, error) {
 			if app, ok := screenHostAppPath(); ok && unix.Access(filepath.Dir(app), unix.W_OK) == nil {
 				return app, nil
@@ -64,34 +59,34 @@ func defaultAppSystem(dir string) appSystem {
 		},
 		start:   launchScreenHost,
 		health:  func(since time.Time) bool { return appHealthy(dir, since) },
-		mark:    func(string, int64) error { return nil }, // CFBundleVersion carries it
 		session: func() bool { return appSessionActive(dir) },
 	}
 }
 
-// appBundleSequence is CFBundleVersion when it is a release sequence, else 0.
-func appBundleSequence(app string) int64 {
+// appBundleVersion is "<CFBundleShortVersionString>+<CFBundleVersion>", or ""
+// when the bundle does not say.
+func appBundleVersion(app string) string {
 	path := filepath.Join(app, "Contents", "Info.plist")
 	data, err := os.ReadFile(path)
 	if err != nil || len(data) > 1<<20 {
-		return 0
+		return ""
 	}
 	if bytes.HasPrefix(data, []byte("bplist")) {
 		if data, err = screenLaunchRun("/usr/bin/plutil", "-convert", "xml1", "-o", "-", path); err != nil {
-			return 0
+			return ""
 		}
 	}
 	root, err := decodePlist(data)
 	if err != nil {
-		return 0
+		return ""
 	}
 	dict, _ := root.(map[string]any)
-	v, _ := dict["CFBundleVersion"].(string)
-	n, err := strconv.ParseInt(v, 10, 64)
-	if err != nil || n <= 0 {
-		return 0
+	short, _ := dict["CFBundleShortVersionString"].(string)
+	build, _ := dict["CFBundleVersion"].(string)
+	if short == "" || build == "" {
+		return ""
 	}
-	return n
+	return short + "+" + build
 }
 
 // appRequirement: the designated requirement a release must satisfy.
@@ -101,10 +96,13 @@ func appRequirement(team string) string {
 
 // verifyMacApp: the bundle id, the signature against the designated
 // requirement (Developer ID of the pinned team) and Gatekeeper's notarization
-// assessment.
+// assessment; the bundle must be the version the signed metadata names.
 func verifyMacApp(app string, t appTarget) error {
 	if bundleIdentifier(app) != hookAppBundleID || t.BundleID != hookAppBundleID || !appTeamPattern.MatchString(t.TeamID) {
 		return errors.New("app_identity")
+	}
+	if appBundleVersion(app) != t.Version {
+		return errors.New("app_version")
 	}
 	if _, err := screenLaunchRun("/usr/bin/codesign", "--verify", "--deep", "--strict", "-R="+appRequirement(t.TeamID), app); err != nil {
 		return errors.New("app_signature")

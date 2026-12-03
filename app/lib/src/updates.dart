@@ -32,8 +32,12 @@ class Updates extends ChangeNotifier {
   // The Hook App itself (`app status|check|update`), from the same release.
   bool appSupported = false;
   bool appInstalled = false;
-  int appSequence = 0;
-  int? appAvailable;
+
+  /// The app's own version (`<short>+<build>`); its release sequence only when
+  /// Hook installed it (an app installed by hand is unknown).
+  String? appVersion;
+  String? appAvailableVersion;
+  bool appUpdateAvailable = false;
 
   /// The recorded outcome of an app update that ran while this app restarted.
   String? appLastMessage;
@@ -93,16 +97,18 @@ class Updates extends ChangeNotifier {
       final j = await cli.runJson(['app', 'status', '--json']);
       appSupported = true;
       appInstalled = j['installed'] == true;
-      appSequence = j['sequence'] is int ? j['sequence'] as int : 0;
+      appVersion = j['version'] is String && (j['version'] as String).isNotEmpty ? j['version'] as String : null;
       final last = j['last'];
       appLastMessage = null;
       if (last is Map && last['at'] is int &&
           DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch((last['at'] as int) * 1000)) <
               const Duration(minutes: 15)) {
-        final seq = last['sequence'];
+        final v = last['version'] is String && (last['version'] as String).isNotEmpty
+            ? last['version'] as String
+            : 'hook-v${last['sequence']}';
         appLastMessage = switch (last['result']) {
-          'updated' || 'installed' => 'App updated to hook-v$seq.',
-          'rolled_back' => 'The app update to hook-v$seq did not start; the previous app is back.',
+          'updated' || 'installed' => 'App updated to $v.',
+          'rolled_back' => 'The app update to $v did not start; the previous app is back.',
           _ => 'App update failed: ${last['code']}.',
         };
       }
@@ -117,8 +123,9 @@ class Updates extends ChangeNotifier {
     if (!appSupported || !appInstalled) return false;
     try {
       final j = await cli.runJson(['app', 'check', '--json']);
-      appAvailable = j['available'] is int ? j['available'] as int : null;
-      if (j['updateAvailable'] != true) return false;
+      appAvailableVersion = j['availableVersion'] is String ? j['availableVersion'] as String : null;
+      appUpdateAvailable = j['updateAvailable'] == true;
+      if (!appUpdateAvailable) return false;
       await detach(['app', 'update', '--json']);
       _set(UpdatePhase.appRestarting);
       return true;
@@ -137,10 +144,11 @@ class Updates extends ChangeNotifier {
       if (appSupported && appInstalled) {
         try {
           final a = await cli.runJson(['app', 'check', '--json']);
-          appAvailable = a['available'] is int ? a['available'] as int : null;
-          any = any || a['updateAvailable'] == true;
+          appAvailableVersion = a['availableVersion'] is String ? a['availableVersion'] as String : null;
+          appUpdateAvailable = a['updateAvailable'] == true;
+          any = any || appUpdateAvailable;
         } catch (_) {
-          appAvailable = null; // no app release yet
+          appUpdateAvailable = false; // no app release yet
         }
       }
       _set(any ? UpdatePhase.available : UpdatePhase.upToDate);

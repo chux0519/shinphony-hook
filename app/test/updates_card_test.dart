@@ -73,14 +73,14 @@ void main() {
   testWidgets('the app: available, then restarting', (t) async {
     await pumpCard(t, {
       'update --json': [ok('{"configured":true,"automatic":true,"installed":5}')],
-      'app status --json': [ok('{"installed":true,"sequence":4,"platform":"darwin-universal"}')],
+      'app status --json': [ok('{"installed":true,"known":true,"sequence":4,"version":"0.1.0+1","platform":"darwin-universal"}')],
       'update --check --json': [ok('{"installed":5,"available":5,"updateAvailable":false}')],
-      'app check --json': [ok('{"installed":true,"sequence":4,"available":5,"updateAvailable":true}')],
+      'app check --json': [ok('{"installed":true,"known":true,"sequence":4,"available":5,"availableVersion":"0.1.0+2","updateAvailable":true}')],
       'update --now --json': [ok('{"updated":false,"installed":5,"available":5,"state":"healthy"}')],
     });
     await t.tap(find.text('Check for updates'));
     await t.pumpAndSettle();
-    expect(find.textContaining('App hook-v5 is available'), findsOneWidget);
+    expect(find.textContaining('App 0.1.0+2 is available (installed 0.1.0+1)'), findsOneWidget);
     expect(find.textContaining('Hook hook-v'), findsNothing);
     await t.tap(find.text('Update now'));
     await t.pumpAndSettle();
@@ -91,8 +91,8 @@ void main() {
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     await pumpCard(t, {
       'update --json': [ok('{"configured":true,"automatic":true,"installed":5}')],
-      'app status --json': [ok('{"installed":true,"sequence":5,"platform":"darwin-universal","last":{"result":"updated","sequence":5,"at":$now}}')],
+      'app status --json': [ok('{"installed":true,"sequence":5,"platform":"darwin-universal","last":{"result":"updated","sequence":5,"version":"0.1.0+2","at":$now}}')],
     });
-    expect(find.text('App updated to hook-v5.'), findsOneWidget);
+    expect(find.text('App updated to 0.1.0+2.'), findsOneWidget);
   });
 }

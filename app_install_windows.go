@@ -3,7 +3,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,23 +10,19 @@ import (
 	"time"
 )
 
-// appMarkerName records the installed release inside the app folder (the
-// Windows build is unsigned for now; its integrity rests on TUF).
-const appMarkerName = "hook-app.json"
-
 // Windows: the app folder is the one screenHostAppPath finds (hook-app\ next
 // to the Hook, or %LOCALAPPDATA%\Programs\Shinphony Hook); a fresh install
 // goes to the per-user folder.
 func defaultAppSystem(dir string) appSystem {
 	return appSystem{
-		installed: func() (string, int64, bool) {
+		installed: func() (string, bool) {
 			exe, ok := screenHostAppPath()
 			if !ok {
-				return "", 0, false
+				return "", false
 			}
-			folder := filepath.Dir(exe)
-			return folder, appMarkerSequence(folder), true
+			return filepath.Dir(exe), true
 		},
+		version: func(string) string { return "" }, // recorded at install
 		installPath: func() (string, error) {
 			if exe, ok := screenHostAppPath(); ok {
 				return filepath.Dir(exe), nil
@@ -63,26 +58,10 @@ func defaultAppSystem(dir string) appSystem {
 			_, err := screenLaunchRun("taskkill.exe", "/F", "/PID", pid)
 			return err
 		},
-		start:  launchScreenHost,
-		health: func(since time.Time) bool { return appHealthy(dir, since) },
-		mark: func(folder string, seq int64) error {
-			b, _ := json.Marshal(map[string]any{"v": 1, "sequence": seq})
-			return os.WriteFile(filepath.Join(folder, appMarkerName), b, 0600)
-		},
+		start:   launchScreenHost,
+		health:  func(since time.Time) bool { return appHealthy(dir, since) },
 		session: func() bool { return appSessionActive(dir) },
 	}
-}
-
-func appMarkerSequence(folder string) int64 {
-	var m struct {
-		V        int   `json:"v"`
-		Sequence int64 `json:"sequence"`
-	}
-	b, err := os.ReadFile(filepath.Join(folder, appMarkerName))
-	if err != nil || json.Unmarshal(b, &m) != nil || m.V != 1 || m.Sequence < 0 {
-		return 0
-	}
-	return m.Sequence
 }
 
 // appStagedFolder: the zip holds the runner folder either at its root or in

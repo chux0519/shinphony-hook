@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"crypto"
 	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -104,23 +106,25 @@ func appZip(t *testing.T, top, marker string) []byte {
 // fakeAppOS installs into a temp "Applications" folder and plays the app.
 type fakeAppOS struct {
 	root      string
-	seq       int64 // installed sequence (0 = none unless the dir exists)
+	version   string // the installed bundle's version
 	verifyErr error
 	healthy   bool
 	session   bool
 	steps     []string
 }
 
+func (f *fakeAppOS) path() string { return filepath.Join(f.root, "Hook App") }
+
 func (f *fakeAppOS) system(t *testing.T) appSystem {
 	return appSystem{
-		installed: func() (string, int64, bool) {
-			p := filepath.Join(f.root, "Hook App")
-			if _, err := os.Stat(p); err != nil {
-				return "", 0, false
+		installed: func() (string, bool) {
+			if _, err := os.Stat(f.path()); err != nil {
+				return "", false
 			}
-			return p, f.seq, true
+			return f.path(), true
 		},
-		installPath: func() (string, error) { return filepath.Join(f.root, "Hook App"), nil },
+		version:     func(string) string { return f.version },
+		installPath: func() (string, error) { return f.path(), nil },
 		stagedApp:   func(dir string) string { return filepath.Join(dir, "Hook App") },
 		verify: func(app string, tg appTarget) error {
 			f.steps = append(f.steps, "verify")
@@ -129,23 +133,27 @@ func (f *fakeAppOS) system(t *testing.T) appSystem {
 			}
 			return f.verifyErr
 		},
-		quit:   func(path string) error { f.steps = append(f.steps, "quit"); return nil },
-		start:  func(stateDir string) error { f.steps = append(f.steps, "start"); return nil },
-		health: func(since time.Time) bool { f.steps = append(f.steps, "health"); return f.healthy },
-		mark:   func(path string, seq int64) error { f.seq = seq; return nil },
+		quit:    func(path string) error { f.steps = append(f.steps, "quit"); return nil },
+		start:   func(stateDir string) error { f.steps = append(f.steps, "start"); return nil },
+		health:  func(since time.Time) bool { f.steps = append(f.steps, "health"); return f.healthy },
 		session: func() bool { return f.session },
 	}
 }
 
-func appRelease(t *testing.T, seq int64, marker string, mut func(*appTarget)) (updatePolicy, *http.Client) {
-	tg := appTarget{Sequence: seq, APIVersion: 1, Platform: appPlatform(), BundleID: hookAppBundleID, TeamID: testTeam}
+// appRelease publishes one app target and returns its sha256.
+func appRelease(t *testing.T, seq int64, marker string, mut func(*appTarget)) (updatePolicy, *http.Client, string) {
+	tg := appTarget{Kind: "app", Platform: appPlatform(), Version: "0.1.0+2", Sequence: seq, APIVersion: 1,
+		BundleID: hookAppBundleID, TeamID: testTeam}
 	if mut != nil {
 		mut(&tg)
 	}
-	return tufTargets(t, map[string]struct {
+	body := appZip(t, "Hook App", marker)
+	sum := sha256.Sum256(body)
+	p, c := tufTargets(t, map[string]struct {
 		body   []byte
 		custom any
-	}{"app/" + appPlatform(): {appZip(t, "Hook App", marker), tg}})
+	}{"app/" + appPlatform(): {body, tg}})
+	return p, c, hex.EncodeToString(sum[:])
 }
 
 func runAppCLI(t *testing.T, dir string, sys appSystem, args ...string) (map[string]any, error) {
@@ -159,15 +167,32 @@ func runAppCLI(t *testing.T, dir string, sys appSystem, args ...string) (map[str
 	return m, err
 }
 
-func appTestSetup(t *testing.T, seq int64, marker string, mut func(*appTarget)) (string, *fakeAppOS) {
+// appTestSetup: a Hook (release 2026120301) whose release carries the app at
+// seq; returns the state dir, the fake OS and the target's sha256.
+func appTestSetup(t *testing.T, seq int64, marker string, mut func(*appTarget)) (string, *fakeAppOS, string) {
 	t.Helper()
 	releaseBuild(t, false)
 	withSequence(t, "2026120301")
 	dir := privateTemp(t)
-	p, c := appRelease(t, seq, marker, mut)
+	p, c, sum := appRelease(t, seq, marker, mut)
 	writePolicy(t, dir, p)
 	withUpdateClient(t, c)
-	return dir, &fakeAppOS{root: privateTemp(t), healthy: true}
+	return dir, &fakeAppOS{root: privateTemp(t), healthy: true, version: "0.1.0+1"}, sum
+}
+
+// installedApp puts an app folder in place, optionally with the CLI's record.
+func installedApp(t *testing.T, dir string, f *fakeAppOS, marker, sum string, seq int64) {
+	t.Helper()
+	os.MkdirAll(f.path(), 0700)
+	os.WriteFile(filepath.Join(f.path(), "marker.txt"), []byte(marker), 0600)
+	if sum != "" {
+		if err := prepareDir(filepath.Join(dir, "updates")); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeAppRecord(filepath.Join(dir, "updates"), appRecord{V: 1, Path: f.path(), SHA256: sum, Sequence: seq, Version: "0.1.0+1"}); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func readMarker(t *testing.T, path string) string {
@@ -178,6 +203,15 @@ func readMarker(t *testing.T, path string) string {
 	}
 	return string(b)
 }
+
+func readRecord(t *testing.T, dir string) appRecord {
+	t.Helper()
+	var r appRecord
+	readPrivateJSON(filepath.Join(dir, "updates", appRecordName), &r)
+	return r
+}
+
+const oldSum = "0000000000000000000000000000000000000000000000000000000000000000"
 
 func TestAppCLIUsage(t *testing.T) {
 	dir := privateTemp(t)
@@ -190,37 +224,50 @@ func TestAppCLIUsage(t *testing.T) {
 }
 
 func TestAppStatus(t *testing.T) {
-	dir, f := appTestSetup(t, 2026120301, "v2", nil)
+	dir, f, _ := appTestSetup(t, 2026120301, "v2", nil)
 	m, err := runAppCLI(t, dir, f.system(t), "status", "--json")
 	if err != nil || m["installed"] != false {
 		t.Fatalf("status = %v, %v", m, err)
 	}
-	os.Mkdir(filepath.Join(f.root, "Hook App"), 0700)
-	f.seq = 2026113001
+	// Installed by hand: no record, the identity is unknown.
+	installedApp(t, dir, f, "v1", "", 0)
 	m, _ = runAppCLI(t, dir, f.system(t), "status", "--json")
-	if m["installed"] != true || m["sequence"] != float64(2026113001) {
+	if m["installed"] != true || m["known"] != false || m["version"] != "0.1.0+1" || m["sequence"] != nil {
+		t.Fatalf("status = %v", m)
+	}
+	installedApp(t, dir, f, "v1", oldSum, 2026113001)
+	m, _ = runAppCLI(t, dir, f.system(t), "status", "--json")
+	if m["known"] != true || m["sequence"] != float64(2026113001) || m["sha256"] != oldSum {
 		t.Fatalf("status = %v", m)
 	}
 }
 
-func TestAppInstallVerifiesStartsAndChecksHealth(t *testing.T) {
-	dir, f := appTestSetup(t, 2026120301, "v2", nil)
+func TestAppRecordForAnotherPathIsUnknown(t *testing.T) {
+	dir, f, _ := appTestSetup(t, 2026120301, "v2", nil)
+	installedApp(t, dir, f, "v1", oldSum, 2026113001)
+	writeAppRecord(filepath.Join(dir, "updates"), appRecord{V: 1, Path: "/elsewhere/Hook App", SHA256: oldSum, Sequence: 2026113001})
+	m, _ := runAppCLI(t, dir, f.system(t), "status", "--json")
+	if m["known"] != false {
+		t.Fatalf("status = %v", m)
+	}
+}
+
+func TestAppInstallVerifiesStartsChecksHealthAndRecords(t *testing.T) {
+	dir, f, sum := appTestSetup(t, 2026120301, "v2", nil)
 	m, err := runAppCLI(t, dir, f.system(t), "install", "--json")
-	if err != nil || m["installed"] != true || m["sequence"] != float64(2026120301) {
+	if err != nil || m["installed"] != true || m["sequence"] != float64(2026120301) || m["version"] != "0.1.0+2" {
 		t.Fatalf("install = %v, %v", m, err)
 	}
-	if got := readMarker(t, filepath.Join(f.root, "Hook App")); got != "v2" {
-		t.Fatalf("installed %q", got)
+	if readMarker(t, f.path()) != "v2" {
+		t.Fatal("not installed")
 	}
 	if want := "verify start health"; joinSteps(f.steps) != want {
 		t.Fatalf("steps %q, want %q", joinSteps(f.steps), want)
 	}
-	if f.seq != 2026120301 {
-		t.Fatal("installed sequence not recorded")
+	if r := readRecord(t, dir); r.Path != f.path() || r.SHA256 != sum || r.Sequence != 2026120301 || r.Version != "0.1.0+2" {
+		t.Fatalf("record = %+v", r)
 	}
-	// No staging left beside the app.
-	entries, _ := os.ReadDir(f.root)
-	if len(entries) != 1 {
+	if entries, _ := os.ReadDir(f.root); len(entries) != 1 {
 		t.Fatalf("left %v", entries)
 	}
 	if _, err = runAppCLI(t, dir, f.system(t), "install", "--json"); err == nil {
@@ -229,11 +276,8 @@ func TestAppInstallVerifiesStartsAndChecksHealth(t *testing.T) {
 }
 
 func TestAppUpdateSwapsKeepsOldAndQuitsFirst(t *testing.T) {
-	dir, f := appTestSetup(t, 2026120301, "v2", nil)
-	cur := filepath.Join(f.root, "Hook App")
-	os.Mkdir(cur, 0700)
-	os.WriteFile(filepath.Join(cur, "marker.txt"), []byte("v1"), 0600)
-	f.seq = 2026113001
+	dir, f, sum := appTestSetup(t, 2026120301, "v2", nil)
+	installedApp(t, dir, f, "v1", oldSum, 2026113001)
 	m, err := runAppCLI(t, dir, f.system(t), "update", "--json")
 	if err != nil || m["updated"] != true || m["sequence"] != float64(2026120301) {
 		t.Fatalf("update = %v, %v", m, err)
@@ -241,70 +285,94 @@ func TestAppUpdateSwapsKeepsOldAndQuitsFirst(t *testing.T) {
 	if want := "verify quit start health"; joinSteps(f.steps) != want {
 		t.Fatalf("steps %q, want %q", joinSteps(f.steps), want)
 	}
-	if readMarker(t, cur) != "v2" || readMarker(t, filepath.Join(f.root, ".Hook App.old")) != "v1" {
+	if readMarker(t, f.path()) != "v2" || readMarker(t, filepath.Join(f.root, ".Hook App.old")) != "v1" {
 		t.Fatal("swap did not keep the previous app")
+	}
+	if readRecord(t, dir).SHA256 != sum {
+		t.Fatal("record not updated")
 	}
 }
 
-func TestAppUpdateNothingNewer(t *testing.T) {
-	dir, f := appTestSetup(t, 2026120301, "v2", nil)
-	os.Mkdir(filepath.Join(f.root, "Hook App"), 0700)
-	f.seq = 2026120301
-	m, err := runAppCLI(t, dir, f.system(t), "update", "--json")
-	if err != nil || m["updated"] != false || len(f.steps) != 0 {
-		t.Fatalf("update = %v, %v, steps %v", m, err, f.steps)
+// An app installed by hand has no record: its identity is unknown, so the
+// signed release is offered and installed over it.
+func TestAppUpdateOverAHandInstall(t *testing.T) {
+	dir, f, _ := appTestSetup(t, 2026120301, "v2", nil)
+	installedApp(t, dir, f, "v1", "", 0)
+	if m, _ := runAppCLI(t, dir, f.system(t), "check", "--json"); m["updateAvailable"] != true {
+		t.Fatalf("check = %v", m)
 	}
-	if entries, _ := os.ReadDir(filepath.Join(dir, "updates", "targets")); len(entries) != 0 {
-		t.Fatal("downloaded although nothing newer")
+	if m, err := runAppCLI(t, dir, f.system(t), "update", "--json"); err != nil || m["updated"] != true {
+		t.Fatalf("update = %v, %v", m, err)
+	}
+}
+
+func TestAppUpdateNeedsANewTargetAndANewerSequence(t *testing.T) {
+	cases := []struct {
+		name string
+		sum  func(target string) string
+		seq  int64
+	}{
+		{"same target", func(target string) string { return target }, 2026113001},
+		{"other target, same sequence", func(string) string { return oldSum }, 2026120301},
+		{"other target, older release", func(string) string { return oldSum }, 2026129999},
+	}
+	for _, c := range cases {
+		dir, f, sum := appTestSetup(t, 2026120301, "v2", nil)
+		installedApp(t, dir, f, "v1", c.sum(sum), c.seq)
+		m, err := runAppCLI(t, dir, f.system(t), "update", "--json")
+		if err != nil || m["updated"] != false || len(f.steps) != 0 {
+			t.Fatalf("%s: update = %v, %v, steps %v", c.name, m, err, f.steps)
+		}
+		if entries, _ := os.ReadDir(filepath.Join(dir, "updates", "targets")); len(entries) != 0 {
+			t.Fatalf("%s: downloaded although nothing newer", c.name)
+		}
+		if m, _ = runAppCLI(t, dir, f.system(t), "check", "--json"); m["updateAvailable"] != false {
+			t.Fatalf("%s: check = %v", c.name, m)
+		}
 	}
 }
 
 func TestAppUpdateRefusesAVerifyFailureBeforeTouchingTheApp(t *testing.T) {
-	dir, f := appTestSetup(t, 2026120301, "v2", nil)
-	cur := filepath.Join(f.root, "Hook App")
-	os.Mkdir(cur, 0700)
-	os.WriteFile(filepath.Join(cur, "marker.txt"), []byte("v1"), 0600)
-	f.seq = 1
+	dir, f, _ := appTestSetup(t, 2026120301, "v2", nil)
+	installedApp(t, dir, f, "v1", oldSum, 1)
 	f.verifyErr = errors.New("designated requirement")
 	m, err := runAppCLI(t, dir, f.system(t), "update", "--json")
 	if err == nil || m["error"] != "app_signature_refused" {
 		t.Fatalf("update = %v, %v", m, err)
 	}
-	if joinSteps(f.steps) != "verify" || readMarker(t, cur) != "v1" {
+	if joinSteps(f.steps) != "verify" || readMarker(t, f.path()) != "v1" {
 		t.Fatalf("steps %v; app touched", f.steps)
 	}
-	entries, _ := os.ReadDir(f.root)
-	if len(entries) != 1 {
+	if entries, _ := os.ReadDir(f.root); len(entries) != 1 {
 		t.Fatalf("staging left: %v", entries)
+	}
+	if readRecord(t, dir).SHA256 != oldSum {
+		t.Fatal("record changed")
 	}
 }
 
 func TestAppUpdateRollsBackWhenTheNewAppIsUnhealthy(t *testing.T) {
-	dir, f := appTestSetup(t, 2026120301, "v2", nil)
-	cur := filepath.Join(f.root, "Hook App")
-	os.Mkdir(cur, 0700)
-	os.WriteFile(filepath.Join(cur, "marker.txt"), []byte("v1"), 0600)
-	f.seq = 1
+	dir, f, _ := appTestSetup(t, 2026120301, "v2", nil)
+	installedApp(t, dir, f, "v1", oldSum, 1)
 	f.healthy = false
 	m, err := runAppCLI(t, dir, f.system(t), "update", "--json")
 	if err == nil || m["error"] != "app_unhealthy_rolled_back" {
 		t.Fatalf("update = %v, %v", m, err)
 	}
-	if readMarker(t, cur) != "v1" {
+	if readMarker(t, f.path()) != "v1" {
 		t.Fatal("not rolled back")
 	}
 	if want := "verify quit start health quit start"; joinSteps(f.steps) != want {
 		t.Fatalf("steps %q, want %q", joinSteps(f.steps), want)
 	}
-	if f.seq != 1 {
-		t.Fatal("sequence of the failed release kept")
+	if r := readRecord(t, dir); r.SHA256 != oldSum || r.Sequence != 1 {
+		t.Fatalf("record of the failed release kept: %+v", r)
 	}
 }
 
 func TestAppUpdateRefusedDuringAScreenSession(t *testing.T) {
-	dir, f := appTestSetup(t, 2026120301, "v2", nil)
-	os.Mkdir(filepath.Join(f.root, "Hook App"), 0700)
-	f.seq = 1
+	dir, f, _ := appTestSetup(t, 2026120301, "v2", nil)
+	installedApp(t, dir, f, "v1", oldSum, 1)
 	f.session = true
 	m, err := runAppCLI(t, dir, f.system(t), "update", "--json")
 	if err == nil || m["error"] != "screen_session_active" || len(f.steps) != 0 {
@@ -314,6 +382,9 @@ func TestAppUpdateRefusedDuringAScreenSession(t *testing.T) {
 
 func TestAppReleaseMetadataIsChecked(t *testing.T) {
 	cases := map[string]func(*appTarget){
+		"other kind":    func(tg *appTarget) { tg.Kind = "agent" },
+		"no version":    func(tg *appTarget) { tg.Version = "" },
+		"odd version":   func(tg *appTarget) { tg.Version = "latest" },
 		"other bundle":  func(tg *appTarget) { tg.BundleID = "net.example.other" },
 		"other api":     func(tg *appTarget) { tg.APIVersion = 2 },
 		"bad team":      func(tg *appTarget) { tg.TeamID = "not a team" },
@@ -321,7 +392,7 @@ func TestAppReleaseMetadataIsChecked(t *testing.T) {
 		"zero sequence": func(tg *appTarget) { tg.Sequence = 0 },
 	}
 	for name, mut := range cases {
-		dir, f := appTestSetup(t, 2026120301, "v2", mut)
+		dir, f, _ := appTestSetup(t, 2026120301, "v2", mut)
 		m, err := runAppCLI(t, dir, f.system(t), "install", "--json")
 		if err == nil || m["error"] == nil || len(f.steps) != 0 {
 			t.Fatalf("%s: install = %v, %v, steps %v", name, m, err, f.steps)
@@ -329,6 +400,11 @@ func TestAppReleaseMetadataIsChecked(t *testing.T) {
 		if name == "needs newer" && m["error"] != "hook_too_old" {
 			t.Fatalf("%s: %v", name, m)
 		}
+	}
+	// minHook 0 (or at most this Hook) is fine.
+	dir, f, _ := appTestSetup(t, 2026120301, "v2", func(tg *appTarget) { tg.MinHook = 0 })
+	if m, err := runAppCLI(t, dir, f.system(t), "install", "--json"); err != nil {
+		t.Fatalf("minHook 0: %v, %v", m, err)
 	}
 }
 
@@ -361,11 +437,11 @@ func joinSteps(s []string) string {
 }
 
 func TestAppCheckDownloadsNothing(t *testing.T) {
-	dir, f := appTestSetup(t, 2026120301, "v2", nil)
-	os.Mkdir(filepath.Join(f.root, "Hook App"), 0700)
-	f.seq = 2026113001
+	dir, f, _ := appTestSetup(t, 2026120301, "v2", nil)
+	installedApp(t, dir, f, "v1", oldSum, 2026113001)
 	m, err := runAppCLI(t, dir, f.system(t), "check", "--json")
-	if err != nil || m["installed"] != true || m["sequence"] != float64(2026113001) || m["available"] != float64(2026120301) || m["updateAvailable"] != true {
+	if err != nil || m["installed"] != true || m["sequence"] != float64(2026113001) || m["available"] != float64(2026120301) ||
+		m["availableVersion"] != "0.1.0+2" || m["updateAvailable"] != true {
 		t.Fatalf("check = %v, %v", m, err)
 	}
 	if len(f.steps) != 0 {
@@ -379,11 +455,8 @@ func TestAppCheckDownloadsNothing(t *testing.T) {
 // The app that asked for the update is gone while it runs: the outcome is
 // recorded, and `app status` reports it to the restarted app.
 func TestAppStatusReportsTheLastResult(t *testing.T) {
-	dir, f := appTestSetup(t, 2026120301, "v2", nil)
-	cur := filepath.Join(f.root, "Hook App")
-	os.Mkdir(cur, 0700)
-	os.WriteFile(filepath.Join(cur, "marker.txt"), []byte("v1"), 0600)
-	f.seq = 1
+	dir, f, _ := appTestSetup(t, 2026120301, "v2", nil)
+	installedApp(t, dir, f, "v1", oldSum, 1)
 	f.healthy = false
 	runAppCLI(t, dir, f.system(t), "update", "--json")
 	m, _ := runAppCLI(t, dir, f.system(t), "status", "--json")
@@ -394,7 +467,7 @@ func TestAppStatusReportsTheLastResult(t *testing.T) {
 	f.healthy = true
 	runAppCLI(t, dir, f.system(t), "update", "--json")
 	m, _ = runAppCLI(t, dir, f.system(t), "status", "--json")
-	if last, _ = m["last"].(map[string]any); last["result"] != "updated" || last["sequence"] != float64(2026120301) {
+	if last, _ = m["last"].(map[string]any); last["result"] != "updated" || last["sequence"] != float64(2026120301) || last["version"] != "0.1.0+2" {
 		t.Fatalf("last = %v", m["last"])
 	}
 }

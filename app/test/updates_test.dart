@@ -157,18 +157,18 @@ void main() {
     test('check covers Hook and app', () async {
       final s = Script({
         'update --json': [ok('{"configured":true,"automatic":true,"installed":5}')],
-        'app status --json': [ok('{"installed":true,"sequence":4,"platform":"darwin-universal"}')],
+        'app status --json': [ok('{"installed":true,"known":true,"sequence":4,"version":"0.1.0+1","platform":"darwin-universal"}')],
         'update --check --json': [ok('{"installed":5,"available":5,"updateAvailable":false}')],
-        'app check --json': [ok('{"installed":true,"sequence":4,"available":5,"updateAvailable":true}')],
+        'app check --json': [ok('{"installed":true,"known":true,"sequence":4,"available":5,"availableVersion":"0.1.0+2","updateAvailable":true}')],
       });
       final u = updates(s);
       await u.load();
       expect(u.appInstalled, isTrue);
-      expect(u.appSequence, 4);
+      expect(u.appVersion, '0.1.0+1');
       await u.check();
       expect(u.phase, UpdatePhase.available);
       expect(u.available, 5);
-      expect(u.appAvailable, 5);
+      expect(u.appAvailableVersion, '0.1.0+2');
     });
 
     test('update now: Hook first (verified), then the app update starts detached', () async {
@@ -216,8 +216,8 @@ void main() {
     test('the restarted app shows the recorded result', () async {
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       for (final (last, want) in [
-        ('{"result":"updated","code":"","sequence":2,"at":$now}', 'App updated to hook-v2'),
-        ('{"result":"rolled_back","code":"app_unhealthy_rolled_back","sequence":2,"at":$now}', 'previous app'),
+        ('{"result":"updated","code":"","sequence":2,"version":"0.1.0+2","at":$now}', 'App updated to 0.1.0+2'),
+        ('{"result":"rolled_back","code":"app_unhealthy_rolled_back","sequence":2,"version":"0.1.0+2","at":$now}', 'previous app'),
         ('{"result":"failed","code":"app_signature_refused","sequence":2,"at":$now}', 'app_signature_refused'),
       ]) {
         final s = Script({
@@ -253,5 +253,19 @@ void main() {
       expect(u.phase, UpdatePhase.upToDate);
       expect(detached, isEmpty);
     });
+  });
+
+  test('an app installed by hand (unknown identity) is offered the release', () async {
+    detached.clear();
+    final s = Script({
+      'update --json': [ok('{"configured":true,"automatic":true,"installed":2}')],
+      'app status --json': [ok('{"installed":true,"known":false,"version":"0.1.0+1","platform":"darwin-universal"}')],
+      'update --now --json': [ok('{"updated":false,"installed":2,"available":2,"state":"healthy"}')],
+      'app check --json': [ok('{"installed":true,"known":false,"available":2,"availableVersion":"0.1.0+2","updateAvailable":true}')],
+    });
+    final u = updates(s);
+    await u.load();
+    await u.updateNow();
+    expect(detached, [['app', 'update', '--json']]);
   });
 }

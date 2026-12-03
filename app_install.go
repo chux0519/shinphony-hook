@@ -15,6 +15,7 @@ package main
 import (
 	"archive/zip"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -28,10 +29,67 @@ import (
 
 const hookAppBundleID = "net.potafree.shinphony.hook"
 
-var appTeamPattern = regexp.MustCompile(`^[A-Z0-9]{10}$`)
+var (
+	appTeamPattern    = regexp.MustCompile(`^[A-Z0-9]{10}$`)
+	appVersionPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*\+[0-9]+$`)
+	appSHA256Pattern  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
+
+// appRecord is what this CLI installed: written after a healthy install or
+// update, and trusted only for the same path. An app without one (installed
+// by hand) has an unknown identity, so the signed release is offered.
+type appRecord struct {
+	V        int    `json:"v"`
+	Path     string `json:"path"`
+	SHA256   string `json:"sha256"`
+	Sequence int64  `json:"sequence"`
+	Version  string `json:"version"`
+}
+
+const appRecordName = "hook-app.json"
+
+func readAppRecord(ud, path string) (appRecord, bool) {
+	var r appRecord
+	if readPrivateJSON(filepath.Join(ud, appRecordName), &r) != nil || r.V != 1 || r.Path != path ||
+		!appSHA256Pattern.MatchString(r.SHA256) || r.Sequence <= 0 {
+		return appRecord{}, false
+	}
+	return r, true
+}
+
+func writeAppRecord(ud string, r appRecord) error {
+	b, _ := json.Marshal(r)
+	return writePrivateAtomic(ud, appRecordName, b)
+}
+
+// writePrivateAtomic writes name in dir as an owner-only file, atomically.
+func writePrivateAtomic(dir, name string, b []byte) error {
+	tmp := filepath.Join(dir, "."+name+".tmp")
+	os.Remove(tmp)
+	f, err := createPrivateFile(tmp)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	if err == nil {
+		err = os.Rename(tmp, filepath.Join(dir, name))
+	}
+	if err != nil {
+		os.Remove(tmp)
+	}
+	return err
+}
 
 // appTarget is the app target's custom metadata in the signed release.
+// Version is the bundle's "<CFBundleShortVersionString>+<CFBundleVersion>"
+// (its own build number, not the release sequence); Sequence is the Hook
+// release that published it.
 type appTarget struct {
+	Kind       string `json:"kind"`
+	Version    string `json:"version"`
 	Sequence   int64  `json:"sequence"`
 	APIVersion int    `json:"apiVersion"`
 	Platform   string `json:"platform"`
@@ -42,7 +100,8 @@ type appTarget struct {
 
 // appSystem is everything per OS (and what tests replace).
 type appSystem struct {
-	installed   func() (path string, sequence int64, ok bool)
+	installed   func() (path string, ok bool)
+	version     func(path string) string // the installed bundle's version, "" unknown
 	installPath func() (string, error)
 	unpack      func(zip, dst string) error // nil: unzipApp
 	stagedApp   func(unpacked string) string
@@ -50,7 +109,6 @@ type appSystem struct {
 	quit        func(path string) error
 	start       func(stateDir string) error
 	health      func(since time.Time) bool
-	mark        func(path string, sequence int64) error
 	session     func() bool
 }
 
@@ -77,13 +135,20 @@ func appCLIWith(dir string, sys appSystem, args []string, out io.Writer) error {
 		return errors.New(code)
 	}
 	ud := filepath.Join(dir, "updates")
-	path, seq, installed := sys.installed()
+	path, installed := sys.installed()
+	rec, known := appRecord{}, false
+	if installed {
+		rec, known = readAppRecord(ud, path)
+	}
 	mode := args[0]
 	switch mode {
 	case "status":
 		res := map[string]any{"installed": installed, "platform": appPlatform()}
 		if installed {
-			res["path"], res["sequence"] = path, seq
+			res["path"], res["known"], res["version"] = path, known, sys.version(path)
+			if known {
+				res["sequence"], res["sha256"] = rec.Sequence, rec.SHA256
+			}
 		}
 		var last map[string]any
 		if readPrivateJSON(filepath.Join(ud, appLastName), &last) == nil {
@@ -131,24 +196,30 @@ func appCLIWith(dir string, sys appSystem, args []string, out io.Writer) error {
 		return fail("app_release_missing")
 	}
 	var tg appTarget
-	if target.Custom == nil || json.Unmarshal(*target.Custom, &tg) != nil || tg.Sequence <= 0 || tg.APIVersion != 1 ||
+	sum := hex.EncodeToString(target.Hashes["sha256"])
+	if target.Custom == nil || json.Unmarshal(*target.Custom, &tg) != nil || tg.Kind != "app" || !appVersionPattern.MatchString(tg.Version) ||
+		!appSHA256Pattern.MatchString(sum) || tg.Sequence <= 0 || tg.APIVersion != 1 ||
 		tg.Platform != appPlatform() || tg.BundleID != hookAppBundleID ||
 		(runtime.GOOS == "darwin" && !appTeamPattern.MatchString(tg.TeamID)) || (tg.TeamID != "" && !appTeamPattern.MatchString(tg.TeamID)) ||
 		target.Length <= 0 || target.Length > 512*1024*1024 {
 		return fail("incompatible_release")
 	}
+	// Newer: another target than the one recorded, from a later release. An
+	// unknown app (no record) gets the release.
+	newer := !installed || !known || (sum != rec.SHA256 && tg.Sequence > rec.Sequence)
 	if mode == "check" {
-		res := map[string]any{"installed": installed, "available": tg.Sequence, "updateAvailable": !installed || tg.Sequence > seq}
-		if installed {
-			res["sequence"] = seq
+		res := map[string]any{"installed": installed, "known": known, "available": tg.Sequence,
+			"availableVersion": tg.Version, "updateAvailable": newer}
+		if known {
+			res["sequence"] = rec.Sequence
 		}
 		return enc.Encode(res)
 	}
 	if tg.MinHook > sequence() {
 		return fail("hook_too_old")
 	}
-	if installed && tg.Sequence <= seq {
-		return enc.Encode(map[string]any{"updated": false, "sequence": seq})
+	if installed && !newer {
+		return enc.Encode(map[string]any{"updated": false, "sequence": rec.Sequence, "version": rec.Version})
 	}
 	// From here on the outcome is recorded: the app that asked may be gone.
 	failed := fail
@@ -157,7 +228,7 @@ func appCLIWith(dir string, sys appSystem, args []string, out io.Writer) error {
 		if code == "app_unhealthy_rolled_back" {
 			result = "rolled_back"
 		}
-		writeAppLast(ud, result, code, tg.Sequence)
+		writeAppLast(ud, result, code, tg.Sequence, tg.Version)
 		return failed(code)
 	}
 	zipPath, _, err := u.FindCachedTarget(target, "")
@@ -207,7 +278,6 @@ func appCLIWith(dir string, sys appSystem, args []string, out io.Writer) error {
 		}
 		return fail("app_swap_failed")
 	}
-	_ = sys.mark(dest, tg.Sequence)
 	since := time.Now()
 	startErr := sys.start(dir)
 	if startErr == nil && sys.health(since) {
@@ -215,8 +285,11 @@ func appCLIWith(dir string, sys appSystem, args []string, out io.Writer) error {
 		if installed {
 			key = "updated"
 		}
-		writeAppLast(ud, key, "", tg.Sequence)
-		return enc.Encode(map[string]any{key: true, "sequence": tg.Sequence, "path": dest})
+		if err = writeAppRecord(ud, appRecord{V: 1, Path: dest, SHA256: sum, Sequence: tg.Sequence, Version: tg.Version}); err != nil {
+			return fail("app_record_failed")
+		}
+		writeAppLast(ud, key, "", tg.Sequence, tg.Version)
+		return enc.Encode(map[string]any{key: true, "sequence": tg.Sequence, "version": tg.Version, "path": dest})
 	}
 	// Not healthy: put the previous app back.
 	_ = sys.quit(dest)
@@ -224,8 +297,8 @@ func appCLIWith(dir string, sys appSystem, args []string, out io.Writer) error {
 	if !installed {
 		return fail("app_unhealthy")
 	}
+	// The record still describes the previous app.
 	if os.Rename(old, dest) == nil {
-		_ = sys.mark(dest, seq)
 		_ = sys.start(dir)
 	}
 	return fail("app_unhealthy_rolled_back")
@@ -235,24 +308,9 @@ const appLastName = "app-last.json"
 
 // writeAppLast records the outcome of the last app install/update for the
 // restarted app (`app status` → last).
-func writeAppLast(ud, result, code string, seq int64) {
-	b, _ := json.Marshal(map[string]any{"result": result, "code": code, "sequence": seq, "at": time.Now().Unix()})
-	tmp := filepath.Join(ud, "."+appLastName+".tmp")
-	os.Remove(tmp)
-	f, err := createPrivateFile(tmp)
-	if err != nil {
-		return
-	}
-	_, err = f.Write(b)
-	if e := f.Close(); err == nil {
-		err = e
-	}
-	if err == nil {
-		err = os.Rename(tmp, filepath.Join(ud, appLastName))
-	}
-	if err != nil {
-		os.Remove(tmp)
-	}
+func writeAppLast(ud, result, code string, seq int64, version string) {
+	b, _ := json.Marshal(map[string]any{"result": result, "code": code, "sequence": seq, "version": version, "at": time.Now().Unix()})
+	_ = writePrivateAtomic(ud, appLastName, b)
 }
 
 // unzipApp unpacks a release zip into dst, refusing anything that would land

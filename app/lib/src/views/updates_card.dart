@@ -17,8 +17,8 @@ class UpdatesCard extends StatelessWidget {
         UpdatePhase.available => (
             [
               if ((u.available ?? 0) > u.installed) 'Hook ${_seq(u.available)} is available (installed ${_seq(u.installed)}).',
-              if (u.appInstalled && (u.appAvailable ?? 0) > u.appSequence)
-                'App ${_seq(u.appAvailable)} is available (installed ${_seq(u.appSequence)}).',
+              if (u.appInstalled && u.appUpdateAvailable)
+                'App ${u.appAvailableVersion ?? 'update'} is available (installed ${u.appVersion ?? 'unknown'}).',
             ].join('\n'),
             Tok.text
           ),

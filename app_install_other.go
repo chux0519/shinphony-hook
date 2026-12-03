@@ -12,14 +12,14 @@ import (
 func defaultAppSystem(dir string) appSystem {
 	no := errors.New("app_unsupported")
 	return appSystem{
-		installed:   func() (string, int64, bool) { return "", 0, false },
+		installed:   func() (string, bool) { return "", false },
+		version:     func(string) string { return "" },
 		installPath: func() (string, error) { return "", no },
 		stagedApp:   func(d string) string { return d },
 		verify:      func(string, appTarget) error { return no },
 		quit:        func(string) error { return nil },
 		start:       func(string) error { return no },
 		health:      func(time.Time) bool { return false },
-		mark:        func(string, int64) error { return nil },
 		session:     func() bool { return false },
 	}
 }
