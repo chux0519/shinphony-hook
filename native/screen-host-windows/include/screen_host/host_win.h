@@ -14,6 +14,7 @@
 
 #include "screen_host/nal.h"
 #include "screen_host/server_config.h"
+#include "screen_host/session_deps.h"
 #include "screen_host/ticket.h"
 
 namespace shs {
@@ -42,6 +43,7 @@ struct HostStatus {
   int port = 0;
   bool screenPermission = true, inputPermission = true;  // Windows needs no grants
   std::string desktop = "active";
+  bool session = false;  // an authenticated client session is open
 };
 
 class ScreenHost {
@@ -52,6 +54,8 @@ class ScreenHost {
     CodecPreference codec = CodecPreference::kAuto;
     // "active" or "locked"; tests replace it (an SSH session has no input desktop).
     std::function<std::string()> desktop = ConsoleDesktopName;
+    // Per session pipeline and input; empty = the Windows ones (tests replace it).
+    SessionDepsFactory sessionDeps;
   };
 
   explicit ScreenHost(Options options);
@@ -83,6 +87,7 @@ class ScreenHost {
   std::unique_ptr<TicketWatcher> watcher_;
   std::unique_ptr<ScreenServer> server_;
   std::atomic<bool> enabled_{false};
+  std::atomic<bool> session_{false};
   std::mutex mu_;
   std::string desktop_ = "active";
   std::string lastStatus_;

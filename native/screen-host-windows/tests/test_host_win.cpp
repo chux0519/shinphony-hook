@@ -1,5 +1,4 @@
 // ScreenHost with a temp state folder and test ports 47390-47399.
-#include <windows.h>
 
 #include <chrono>
 #include <filesystem>
@@ -8,7 +7,11 @@
 #include <thread>
 
 #include "check.h"
+#include <winsock2.h>
+#include <ws2tcpip.h>
+
 #include "screen_host/host_win.h"
+#include "screen_host/protocol.h"
 #include "screen_host/win_acl.h"
 
 namespace {
@@ -158,6 +161,72 @@ TEST(HostStatusFields) {
   CHECK(s.pid == static_cast<int64_t>(GetCurrentProcessId()));
   CHECK(s.enabled && s.listening && s.port >= 47390 && s.port <= 47399);
   CHECK(s.screenPermission && s.inputPermission && s.desktop == "active" && s.startedAtMs > 0);
+  host.Stop();
+  fs::remove_all(state);
+}
+
+}  // namespace
+
+namespace {
+
+struct QuietVideo : shs::VideoPipeline {
+  shs::VideoStart Start(int, int, int64_t, int) override {
+    shs::VideoStart v;
+    v.ok = true;
+    v.width = 640;
+    v.height = 360;
+    return v;
+  }
+  void Stop() override {}
+  void RequestKeyframe() override {}
+  void SetRate(int64_t, int) override {}
+  void Refine() override {}
+};
+
+struct QuietInput : shs::InputSink {
+  void Pointer(int, int, uint8_t) override {}
+  void Scroll(int, int, int, int) override {}
+  void Key(uint32_t, bool) override {}
+  void Text(const std::string&) override {}
+  void Clipboard(const std::string&) override {}
+  void ReleaseAll() override {}
+};
+
+bool WaitStatus(const fs::path& state, const std::string& needle, int ms = 3000) {
+  const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+  while (std::chrono::steady_clock::now() < end) {
+    if (ReadStatus(state).find(needle) != std::string::npos) return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  return false;
+}
+
+// status.json says whether a client session is open (the app's update waits for it).
+TEST(HostStatusTellsWhetherASessionIsOpen) {
+  const fs::path state = TempState();
+  shs::ScreenHost::Options o = TestOptions(state);
+  o.sessionDeps = [](const shs::PipelineEvents&) {
+    return shs::SessionDeps{std::make_unique<QuietVideo>(), std::make_unique<QuietInput>()};
+  };
+  shs::ScreenHost host(o);
+  CHECK(host.Start(true));
+  CHECK(WaitStatus(state, R"("session":false)"));
+  WriteTicket(state, "00000000000000d1");
+  CHECK(WaitAck(state, "00000000000000d1") == R"({"v":1,"ok":true})");
+
+  SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+  sockaddr_in a{};
+  a.sin_family = AF_INET;
+  a.sin_port = htons(static_cast<u_short>(host.port()));
+  inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
+  CHECK(connect(s, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0);
+  const auto hello = shs::proto::EncodeClient(shs::proto::Hello{1, std::string(64, 'a'), 0, 0});
+  send(s, reinterpret_cast<const char*>(hello.data()), static_cast<int>(hello.size()), 0);
+  CHECK(WaitStatus(state, R"("session":true)"));
+  CHECK(host.Status().session);
+  closesocket(s);
+  CHECK(WaitStatus(state, R"("session":false)"));
+  CHECK(!host.Status().session);
   host.Stop();
   fs::remove_all(state);
 }
