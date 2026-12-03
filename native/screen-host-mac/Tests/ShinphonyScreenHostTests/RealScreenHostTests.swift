@@ -107,6 +107,89 @@ final class RealScreenHostTests: XCTestCase {
     XCTAssertEqual(answer, #"{"v":1,"ok":true}"#, "host ack")
   }
 
+  /// Opt-in end to end through the Hook CLI (SHINPHONY_SH_E2E_CLI = a CLI
+  /// binary, SHINPHONY_SH_STATE_DIR = the running Hook App's state dir,
+  /// SHINPHONY_SH_REAL_SECONDS): `screen arm --json` with the token on stdin,
+  /// connect at 1080p, measure, then move the pointer a little and back.
+  func testScreenHostRealCLIEndToEnd() throws {
+    let env = ProcessInfo.processInfo.environment
+    guard let cli = env["SHINPHONY_SH_E2E_CLI"], let state = env["SHINPHONY_SH_STATE_DIR"],
+          let seconds = env["SHINPHONY_SH_REAL_SECONDS"].flatMap(Double.init) else {
+      throw XCTSkip("CLI end to end not requested")
+    }
+    func run(_ args: [String], stdin: String?) throws -> String {
+      let p = Process()
+      p.executableURL = URL(fileURLWithPath: cli)
+      p.arguments = ["--state-dir", state] + args
+      let input = Pipe(), output = Pipe()
+      p.standardInput = input
+      p.standardOutput = output
+      try p.run()
+      if let stdin { input.fileHandleForWriting.write(Data(stdin.utf8)) }
+      try input.fileHandleForWriting.close()
+      p.waitUntilExit()
+      return String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    func pump(_ s: Double) { RunLoop.current.run(until: Date().addingTimeInterval(s)) }
+
+    let token = ScreenHostToken.make()
+    let nonce = String(ScreenHostToken.make().prefix(16))
+    let armStart = Date()
+    let armed = try run(["screen", "arm", "--json"], stdin: #"{"v":1,"token":"\#(token)","nonce":"\#(nonce)"}"#)
+    let armMs = Date().timeIntervalSince(armStart) * 1000
+    XCTAssertEqual(armed, #"{"ok":true}"#)
+    let status = try run(["screen", "status", "--json"], stdin: nil)
+    let ports = ((try? JSONSerialization.jsonObject(with: Data(status.utf8))) as? [String: Any])?["ports"] as? [Int]
+    let port = try XCTUnwrap(ports?.first, status)
+
+    let connectStart = Date()
+    let a = Attempt(port: port, token: token, maxW: 1920, maxH: 1080)
+    var firstFrameMs: Double?
+    while firstFrameMs == nil && !a.ended && Date().timeIntervalSince(connectStart) < 15 {
+      if a.recorder.read({ $0.frames > 0 }) { firstFrameMs = Date().timeIntervalSince(connectStart) * 1000 }
+      pump(0.002)
+    }
+    XCTAssertNotNil(firstFrameMs, "no frame: \(a.recorder.read { $0.statuses })")
+
+    let framesBefore = a.recorder.read { $0.frames }
+    a.lock.lock(); let bytesBefore = a.bytesIn; let wireBefore = a.frames; a.arrivals = []; a.timings = []
+    a.lock.unlock()
+    let measureStart = Date()
+    pump(seconds)
+    let elapsed = Date().timeIntervalSince(measureStart)
+    let decoded = a.recorder.read { $0.frames } - framesBefore
+    a.lock.lock(); let bytes = a.bytesIn - bytesBefore; let wire = a.frames - wireBefore; a.lock.unlock()
+
+    let before = CGEvent(source: nil)?.location ?? .zero
+    let cursor = a.recorder.read { $0.cursors.last }
+    let size = a.recorder.read { $0.sizes.last } ?? (0, 0)
+    var moved = false, back = false
+    if let cursor, size.0 > 0 {
+      let x = min(cursor.0 + 40, size.0 - 1)
+      a.client.pointer(x: x, y: cursor.1, buttons: 0)
+      pump(0.5)
+      let during = CGEvent(source: nil)?.location ?? .zero
+      moved = abs(during.x - before.x) >= 10
+      a.client.pointer(x: cursor.0, y: cursor.1, buttons: 0)
+      pump(0.5)
+      let after = CGEvent(source: nil)?.location ?? .zero
+      back = abs(after.x - before.x) < 3 && abs(after.y - before.y) < 3
+    }
+    a.close()
+    let stats = a.recorder.read { $0.stats.last }
+    let summary = String(
+      format: "e2e: arm->ack %.0f ms (CLI process incl.), connect->first frame %.0f ms, %dx%d %@, " +
+        "%.1f fps decoded (%d on the wire) over %.1f s, %.2f Mbit/s, host target %@ kbit/s, " +
+        "pointer moved %@ and back %@; %@",
+      armMs, firstFrameMs ?? -1, size.0, size.1, a.codec.map { "\($0)" } ?? "?",
+      Double(decoded) / elapsed, wire, elapsed, Double(bytes) * 8 / elapsed / 1_000_000,
+      stats.map { "\($0.targetBitsPerSecond / 1000)" } ?? "?", moved ? "yes" : "no", back ? "yes" : "no",
+      breakdown(a))
+    print(summary)
+    XCTAssertTrue(moved && back, summary)
+  }
+
   func testScreenHostRealIdleSmoke() throws {
     let env = ProcessInfo.processInfo.environment
     guard let secondsText = env["SHINPHONY_SH_REAL_SECONDS"], let seconds = Double(secondsText) else {
