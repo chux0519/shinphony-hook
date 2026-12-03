@@ -172,6 +172,9 @@ public final class ScreenHostSession {
   private var authenticated = false
   private var closed = false
 
+  public var inputBlockedProbe: (() -> Bool)?
+  public var inputBlockedInterval: TimeInterval = 0.5
+
   /// Seconds the desktop may stay not active before the session ends.
   public var lockedTimeout: TimeInterval = 600
   private var desktop = ScreenHostDesktopState.active
