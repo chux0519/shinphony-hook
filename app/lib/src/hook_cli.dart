@@ -11,6 +11,10 @@ abstract interface class HookSource {
   Future<String> version();
   Future<ScreenStatus> screenStatus();
   Future<List<Pairing>> pairings();
+
+  /// Retires one of this computer's pairings (`pairings --retire-profile`):
+  /// that phone gets nothing from here until it pairs again.
+  Future<void> retirePairing(String profile);
 }
 
 class CliFailure implements Exception {
@@ -73,5 +77,14 @@ class HookCli implements HookSource {
     if (j['error'] is String) throw CliFailure(j['error'] as String);
     final list = j['pairings'] is List ? j['pairings'] as List : const [];
     return list.whereType<Map<String, dynamic>>().map(Pairing.fromJson).toList();
+  }
+
+  @override
+  Future<void> retirePairing(String profile) async {
+    // The profile is its own argument; one that reads as a flag never runs.
+    if (profile.isEmpty || profile.startsWith('-')) throw CliFailure('invalid profile');
+    final j = await _json(['pairings', '--retire-profile', profile]);
+    if (j['error'] is String) throw CliFailure(j['error'] as String);
+    if (j['retired'] != profile) throw const CliFailure('pairings: unexpected answer');
   }
 }

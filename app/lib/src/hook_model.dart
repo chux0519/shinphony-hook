@@ -20,6 +20,7 @@ class HookModel extends ChangeNotifier {
   String? screenError;
   String? hostError;
   String? pairingsError;
+  String? retireError;
   bool loaded = false;
 
   HookModel(this.source, {this.host = const UnavailableScreenHost(), this.login, this.macos = false});
@@ -64,6 +65,21 @@ class HookModel extends ChangeNotifier {
     }
     loaded = true;
     notifyListeners();
+  }
+
+  /// Retires a pairing; the caller has asked the user first.
+  Future<void> retirePairing(String profile) async {
+    final s = source;
+    if (s == null) return;
+    try {
+      await s.retirePairing(profile);
+      retireError = null;
+    } catch (e) {
+      retireError = 'Could not retire $profile: $e';
+      notifyListeners();
+      return;
+    }
+    await refresh();
   }
 
   Future<void> setOpenAtLogin(bool on) async {

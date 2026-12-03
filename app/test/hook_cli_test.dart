@@ -83,4 +83,29 @@ void main() {
     expect(HookCli('/x', runner: r.call).pairings(),
         throwsA(isA<CliFailure>().having((e) => e.message, 'message', 'unsafe_state_directory')));
   });
+
+  test('retire runs --retire-profile with the profile as its own argument', () async {
+    final r = FakeRunner({'pairings --retire-profile phone-a': ok('{"retired":"phone-a"}\n')});
+    await HookCli('/x', runner: r.call).retirePairing('phone-a');
+    expect(r.calls.single, ['/x', 'pairings', '--retire-profile', 'phone-a']);
+  });
+
+  test('retire error code comes back as CliFailure', () async {
+    final r = FakeRunner({'pairings --retire-profile nobody': ProcessResult(1, 1, '{"error":"unknown_profile"}\n', 'unknown_profile\n')});
+    expect(HookCli('/x', runner: r.call).retirePairing('nobody'),
+        throwsA(isA<CliFailure>().having((e) => e.message, 'message', 'unknown_profile')));
+  });
+
+  test('retire refuses a profile that would read as a flag, without running anything', () async {
+    final r = FakeRunner({});
+    for (final p in ['', '--stdin', '-x']) {
+      expect(HookCli('/x', runner: r.call).retirePairing(p), throwsA(isA<CliFailure>()));
+    }
+    expect(r.calls, isEmpty);
+  });
+
+  test('retire with an unexpected answer is a CliFailure', () async {
+    final r = FakeRunner({'pairings --retire-profile phone-a': ok('{"retired":"phone-b"}')});
+    expect(HookCli('/x', runner: r.call).retirePairing('phone-a'), throwsA(isA<CliFailure>()));
+  });
 }
