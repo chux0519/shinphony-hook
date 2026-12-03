@@ -95,6 +95,9 @@ the app (for `cli.json` and its CLI calls) and its host take the state dir from
   Hooks always use the default, so app and CLI agree.
 - Desktop: from the console users (`ioreg`): `active` for this user's session on
   the console, `locked` when its screen is locked, else `none`.
+- The user's switch: `<state>/screen-host/switch.json` (`{"v":1,"enabled":true}`,
+  owner-only), so app instances on different state dirs keep their own. Older
+  builds kept it app-wide; that value moves into the default state dir once.
 
 ### Windows
 

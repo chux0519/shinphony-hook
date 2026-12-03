@@ -158,7 +158,7 @@ final class ScreenHostControllerTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: state.appendingPathComponent("screen-host/status.json").path),
                    "a quit host leaves no status behind")
     let leftovers = try FileManager.default.contentsOfDirectory(atPath: state.appendingPathComponent("screen-host").path)
-    XCTAssertEqual(leftovers, ["tickets"], "no temp files")
+    XCTAssertEqual(leftovers.sorted(), ["switch.json", "tickets"], "the user's switch stays; no temp files")
   }
 
   func testStatusSaysWhileAClientSessionIsOpen() throws {
