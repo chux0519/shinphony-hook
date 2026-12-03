@@ -42,6 +42,8 @@ review comments.
   the pull request head.
 - Tests use temporary state directories. They never read or write a real Hook
   state directory, credentials, agent configuration or the user's home.
+- Tests never reach external services or real signing; scripts that can must
+  need an explicit flag (such as `--release`) and refuse when `SHINPHONY_TEST` is set.
 - The Go version is pinned exactly in `go.mod`. Release builds are reproducible
   (`tool/bundle.sh`, `docs/verify.md`); do not add build steps that embed paths,
   times or version-control data.
