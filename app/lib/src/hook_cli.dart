@@ -49,12 +49,13 @@ class HookCli implements HookSource {
   HookCli(this.cliPath, {this.stateDir, ProcessRunner? runner, this.timeout = const Duration(seconds: 15)})
       : _runner = runner ?? _run;
 
-  Future<String> _out(List<String> args) async {
+  Future<String> _out(List<String> args, {Duration? timeout}) async {
+    final limit = timeout ?? this.timeout;
     final ProcessResult r;
     try {
-      r = await _runner(cliPath, [if (stateDir != null) ...['--state-dir', stateDir!], ...args]).timeout(timeout);
+      r = await _runner(cliPath, [if (stateDir != null) ...['--state-dir', stateDir!], ...args]).timeout(limit);
     } on TimeoutException {
-      throw CliFailure('${args.first}: no answer within ${timeout.inSeconds} s');
+      throw CliFailure('${args.first}: no answer within ${limit.inSeconds} s');
     } on ProcessException catch (e) {
       throw CliFailure(e.message);
     }
@@ -69,8 +70,16 @@ class HookCli implements HookSource {
     return '${r.stdout}';
   }
 
-  Future<Map<String, dynamic>> _json(List<String> args) async {
-    final out = await _out(args);
+  /// Runs a JSON command (an error answer {"error": code} comes back as a
+  /// CliFailure with that code).
+  Future<Map<String, dynamic>> runJson(List<String> args, {Duration? timeout}) async {
+    final j = await _json(args, timeout: timeout);
+    if (j['error'] is String) throw CliFailure(j['error'] as String);
+    return j;
+  }
+
+  Future<Map<String, dynamic>> _json(List<String> args, {Duration? timeout}) async {
+    final out = await _out(args, timeout: timeout);
     try {
       final v = jsonDecode(out);
       if (v is Map<String, dynamic>) return v;

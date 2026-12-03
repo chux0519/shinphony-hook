@@ -4,10 +4,12 @@ import 'hook_cli.dart';
 import 'login_item.dart';
 import 'models.dart';
 import 'screen_host.dart';
+import 'updates.dart';
 
 /// The app's view of Hook, refreshed from the CLI.
 class HookModel extends ChangeNotifier {
-  final HookSource? source;
+  HookSource? source;
+  final Updates? updates;
   final ScreenHostControl host;
   final bool macos;
   final LoginItem? login;
@@ -30,7 +32,13 @@ class HookModel extends ChangeNotifier {
   String? retireError;
   bool loaded = false;
 
-  HookModel(this.source, {this.host = const UnavailableScreenHost(), this.login, this.macos = false});
+  HookModel(this.source, {this.host = const UnavailableScreenHost(), this.login, this.updates, this.macos = false});
+
+  /// After an update the CLI may live at a new path.
+  void replaceSource(HookSource s) {
+    source = s;
+    refresh();
+  }
 
   bool get hookInstalled => source != null;
 
