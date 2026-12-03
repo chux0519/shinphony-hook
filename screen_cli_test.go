@@ -96,12 +96,21 @@ func hostStatus(started time.Time) screenHostStatus {
 func writeHostStatus(t *testing.T, env screenEnv, s screenHostStatus) {
 	t.Helper()
 	dir := filepath.Join(env.stateDir, "screen-host")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
+	preparePrivateDirs(t, env.stateDir, dir)
 	b, _ := json.Marshal(s)
 	if err := os.WriteFile(filepath.Join(dir, "status.json"), b, 0600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// preparePrivateDirs creates the directories as the CLI does: a plain
+// MkdirAll leaves an inherited ACL on Windows, which the CLI refuses.
+func preparePrivateDirs(t *testing.T, dirs ...string) {
+	t.Helper()
+	for _, d := range dirs {
+		if err := prepareDir(d); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -414,9 +423,7 @@ func TestScreenArmRefusesReusedNonce(t *testing.T) {
 	f := &fakeScreenOS{installed: true}
 	env := screenTestEnv(t, f)
 	tickets := filepath.Join(env.stateDir, "screen-host", "tickets")
-	if err := os.MkdirAll(tickets, 0700); err != nil {
-		t.Fatal(err)
-	}
+	preparePrivateDirs(t, env.stateDir, filepath.Dir(tickets), tickets)
 	os.WriteFile(filepath.Join(tickets, testScreenNonce+".json"), []byte("{}"), 0600)
 	m := runScreen(t, env, armInput(testScreenToken, testScreenNonce), "arm", "--json")
 	if m["ok"] != false || m["reason"] != "bad-request" || f.launched != 0 {
