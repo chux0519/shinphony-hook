@@ -6,7 +6,11 @@
 #   manifest.json {commit, version, build, bundleId, teamId, sha256, archs, notarization, builtAt}.
 # The ops release takes that zip pinned by its sha256 and verifies it again.
 #
-#   sh tool/release_macos.sh <commit> <out-dir> --build-number <n> [--skip-notarize]
+#   sh tool/release_macos.sh <commit> <out-dir> --build-number <n> --release [--skip-notarize]
+#
+# --release is required for anything that signs or talks to Apple (a dry run
+# with --skip-notarize included); the script refuses whenever SHINPHONY_TEST is
+# set, so a test can never reach real signing or notarization.
 #
 # <n> is the app's own build number (CFBundleVersion), one more than the last
 # release's; it is never derived from anything, so it only ever goes up.
@@ -21,15 +25,16 @@
 # --skip-notarize stops after signing (a dry run; the zip is not publishable).
 set -eu
 
-usage() { echo "usage: $0 <commit> <out-dir> --build-number <n> [--skip-notarize]" >&2; exit 2; }
+usage() { echo "usage: $0 <commit> <out-dir> --build-number <n> --release [--skip-notarize]" >&2; exit 2; }
 fail() { echo "release failed: $*" >&2; exit 1; }
 
 [ $# -ge 2 ] || usage
 commit=$1 out=$2
 shift 2
-notarize=yes build=''
+notarize=yes build='' release=no
 while [ $# -gt 0 ]; do
   case $1 in
+    --release) release=yes; shift ;;
     --build-number) [ $# -ge 2 ] || usage; build=$2; shift 2 ;;
     --skip-notarize) notarize=no; shift ;;
     *) usage ;;
@@ -38,6 +43,8 @@ done
 case $build in
   ''|0*|*[!0-9]*) fail "--build-number <positive integer> is required: the app's own build number, one more than the last release" ;;
 esac
+[ -z "${SHINPHONY_TEST:-}" ] || fail "SHINPHONY_TEST is set: no real signing or notarization from a test"
+[ "$release" = yes ] || fail "--release is required: this signs with a Developer ID and talks to Apple"
 [ "$(uname)" = Darwin ] || fail "macOS only"
 
 here=$(cd "$(dirname "$0")" && pwd)
