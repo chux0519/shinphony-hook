@@ -11,6 +11,11 @@
 
 namespace shs {
 
+PipelineCounters& GlobalPipelineCounters() {
+  static PipelineCounters c;
+  return c;
+}
+
 DesktopState NotActiveDesktopState() {
   WTSINFOEXW* info = nullptr;
   DWORD bytes = 0;
@@ -56,24 +61,19 @@ VideoStart DxgiPipeline::Start(int maxWidth, int maxHeight, int64_t bitsPerSecon
     out.error = "video processor";
     return out;
   }
-  encoder_ = std::make_unique<MfEncoder>();
-  EncoderConfig ec;
-  ec.codec = codecPref_;
-  ec.width = size.width;
-  ec.height = size.height;
-  ec.fps = fps > 0 ? fps : 30;
-  ec.bitsPerSecond = static_cast<uint32_t>(bitsPerSecond);
-  hr = encoder_->Init(device_.Get(), ec, [this](const EncodedFrame& f) { OnEncoded(f); });
-  if (FAILED(hr)) {
-    encoder_.reset();
-    out.error = "no hardware video encoder";
-    return out;
-  }
-  codec_ = encoder_->codec();
   {
     std::lock_guard<std::mutex> lock(geoMu_);
     videoW_ = size.width;
     videoH_ = size.height;
+  }
+  encoderFps_ = wantFps_ = fps > 0 ? fps : 30;
+  bitsPerSecond_ = bitsPerSecond;
+  if (!MakeEncoder()) {
+    out.error = "no hardware video encoder";
+    return out;
+  }
+  {
+    std::lock_guard<std::mutex> lock(geoMu_);
     geometry_.left = display_.desktop.left;
     geometry_.top = display_.desktop.top;
     geometry_.width = desktopW_;
@@ -105,8 +105,29 @@ void DxgiPipeline::Stop() {
   }
 }
 
+bool DxgiPipeline::MakeEncoder() {
+  if (encoder_) encoder_->Shutdown();
+  encoder_ = std::make_unique<MfEncoder>();
+  EncoderConfig ec;
+  ec.codec = codecPref_;
+  {
+    std::lock_guard<std::mutex> lock(geoMu_);
+    ec.width = videoW_;
+    ec.height = videoH_;
+  }
+  ec.fps = encoderFps_;
+  ec.bitsPerSecond = static_cast<uint32_t>(bitsPerSecond_.load());
+  if (FAILED(encoder_->Init(device_.Get(), ec, [this](const EncodedFrame& f) { OnEncoded(f); }))) {
+    encoder_.reset();
+    return false;
+  }
+  codec_ = encoder_->codec();
+  return true;
+}
+
 void DxgiPipeline::SetRate(int64_t bitsPerSecond, int fps) {
-  (void)fps;  // admission paces the frames; the encoder keeps its nominal rate
+  bitsPerSecond_ = bitsPerSecond;
+  wantFps_ = fps > 0 ? fps : 30;  // the capture thread makes a new encoder when it differs
   if (encoder_) encoder_->SetBitrate(static_cast<uint32_t>(bitsPerSecond));
 }
 
@@ -122,17 +143,27 @@ bool DxgiPipeline::OpenCapture() {
 }
 
 void DxgiPipeline::Encode(int64_t captureMicros, bool keyframe, bool refine) {
+  PipelineCounters& c = GlobalPipelineCounters();
   ID3D11Texture2D* nv12 = nullptr;
+  const int64_t t0 = NowMicros();
   if (!capture_.texture() || FAILED(converter_.Convert(capture_.texture(), &nv12))) return;
+  const int64_t t1 = NowMicros();
+  c.convertMicros += t1 - t0;
   // Media Foundation needs increasing sample times.
   captureMicros = std::max(captureMicros, lastCaptureMicros_ + 1);
   if (refine) {
     encoder_->SetRefine(true);
     refineCapture_ = captureMicros;
   }
-  if (encoder_->Encode(nv12, captureMicros, keyframe || refine, 100)) {
+  const bool taken = encoder_->Encode(nv12, captureMicros, keyframe || refine, 100);
+  c.encodeWaitMicros += NowMicros() - t1;
+  if (taken) {
+    ++c.encoded;
     lastCaptureMicros_ = captureMicros;
-  } else if (refine) {
+  } else {
+    ++c.encoderBusy;
+  }
+  if (!taken && refine) {
     encoder_->SetRefine(false);
     refineCapture_ = -1;
   }
@@ -146,6 +177,8 @@ void DxgiPipeline::OnEncoded(const EncodedFrame& f) {
   u.keyframe = packed.keyframe;
   u.parameterSets = std::move(packed.parameterSets);
   u.sample = std::move(packed.sample);
+  ++GlobalPipelineCounters().outputs;
+  GlobalPipelineCounters().encodeMicros += u.encodedMicros - f.captureMicros;
   if (f.captureMicros == refineCapture_.load()) {
     u.refine = true;
     refineCapture_ = -1;
@@ -207,11 +240,26 @@ void DxgiPipeline::Loop() {
         continue;
       }
     }
+    if (wantFps_ != encoderFps_) {
+      encoderFps_ = wantFps_.load();
+      refineCapture_ = -1;
+      if (!MakeEncoder()) {
+        Sleep(100);
+        continue;
+      }
+      forceKeyframe_ = true;
+    }
+    if (!encoder_) {
+      Sleep(50);
+      continue;
+    }
     if (refineRequested_.exchange(false) && havePicture) {
       Encode(NowMicros(), true, true);
       continue;
     }
+    const int64_t a0 = NowMicros();
     const CaptureResult r = capture_.Next(pending ? 5 : 50, &frame);
+    GlobalPipelineCounters().acquireWaitMicros += NowMicros() - a0;
     if (r == CaptureResult::kAccessLost || r == CaptureResult::kUnavailable) {
       if (OpenCapture()) {
         forceKeyframe_ = true;  // a mode change or a desktop switch we can follow
@@ -227,8 +275,11 @@ void DxgiPipeline::Loop() {
       continue;
     }
     if (r == CaptureResult::kFrame) {
+      ++GlobalPipelineCounters().acquired;
       ReportCursor(frame);
       if (frame.pictureChanged) {
+        ++GlobalPipelineCounters().pictures;
+        if (pending) ++GlobalPipelineCounters().heldBack;  // the previous one was never sent
         std::vector<Rect> rects;
         rects.reserve(frame.dirty.size());
         for (const RECT& d : frame.dirty) rects.push_back({d.left, d.top, d.right, d.bottom});

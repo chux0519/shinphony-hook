@@ -13,7 +13,7 @@ enum ScreenHost {
     let channel = FlutterMethodChannel(name: "net.potafree.shinphony.hook/screen-host", binaryMessenger: messenger)
     channel.setMethodCallHandler { call, result in
       switch methods.call(call.method, arguments: call.arguments) {
-      case .ok: result(nil)
+      case let .status(map): result(map)
       case .notImplemented: result(FlutterMethodNotImplemented)
       case .badArguments: result(FlutterError(code: "bad-arguments", message: call.method, details: nil))
       }

@@ -64,6 +64,8 @@ struct Rig {
   std::vector<size_t> unsent;  // sizes not yet reported as sent
   bool closed = false;
   std::vector<shs::DesktopState> desktops;
+  shs::DesktopState consoleNow = shs::DesktopState::kActive;
+  int desktopPolls = 0;
   shs::Session session;
 
   Rig()
@@ -73,7 +75,11 @@ struct Rig {
               out.push_back({b[0], Bytes(b.begin() + 5, b.end())});
             },
             [this] { closed = true; }, &video, &input,
-            [this](shs::DesktopState d) { desktops.push_back(d); }}) {}
+            [this](shs::DesktopState d) { desktops.push_back(d); },
+            [this] {
+              ++desktopPolls;
+              return consoleNow;
+            }}) {}
 
   // The transport sends everything queued.
   void Drain(int64_t now) {
@@ -113,11 +119,39 @@ TEST(SessionBeginSendsWelcomeAndStats) {
   CHECK(r.out[0].payload == (Bytes{0, 1, 0x05, 0x00, 0x02, 0xD0, 1}));
 }
 
-TEST(SessionBeginWhileLockedSaysSo) {
+TEST(SessionBeginWhileLockedWaitsForTheDesktop) {
   Rig r;
-  r.session.Begin(Hello(), shs::DesktopState::kLocked, 0);
-  CHECK((r.Types() == std::vector<uint8_t>{0x80, 0x85, 0x8E}));
-  CHECK(r.out.back().payload == Bytes{1});
+  r.consoleNow = shs::DesktopState::kLocked;
+  r.session.Begin(Hello(1280, 720), shs::DesktopState::kLocked, 0);
+  // DesktopState at once; nothing captured, no Welcome yet.
+  CHECK((r.Types() == std::vector<uint8_t>{0x8E}));
+  CHECK(r.out[0].payload == Bytes{1});
+  CHECK(r.video.starts == 0);
+  r.session.Tick(300'000);
+  CHECK(r.desktopPolls >= 1 && r.out.size() == 1 && r.video.starts == 0);
+  // Requests while not active are dropped, Settings are kept for the start.
+  r.session.OnMessage(p::KeyframeRequest{}, 310'000);
+  r.session.OnMessage(p::Clipboard{"c"}, 320'000);
+  r.session.OnMessage(p::Settings{0, 0, 60, 640, 360}, 330'000);
+  CHECK(r.video.keyframes == 0 && r.input.calls.empty() && r.video.starts == 0);
+  // The user signs in: DesktopState 0, then Welcome with the latest size.
+  r.consoleNow = shs::DesktopState::kActive;
+  r.session.Tick(700'000);
+  CHECK(r.out.size() >= 3);
+  if (r.out.size() >= 3) {
+    CHECK(r.out[1].type == 0x8E && r.out[1].payload == Bytes{0});
+    CHECK(r.out[2].type == 0x80);
+  }
+  CHECK(r.video.starts == 1 && r.video.lastMaxW == 640 && r.video.lastFps == 60);
+}
+
+TEST(SessionLockedAtBeginTimesOut) {
+  Rig r;
+  r.consoleNow = shs::DesktopState::kSecure;
+  r.session.Begin(Hello(), shs::DesktopState::kSecure, 0);
+  r.session.Tick(shs::Session::kLockedTimeoutMicros + 1);
+  CHECK(r.closed && r.out.back().type == 0x8F);
+  CHECK(r.video.stops == 0);  // never started
 }
 
 TEST(SessionVideoFormatBeforeFramesAndOnChange) {
@@ -162,6 +196,7 @@ TEST(SessionInputForwardedOnlyWhileActive) {
   r.session.OnMessage(p::Pointer{10, 20, 0}, 7);
   r.session.OnMessage(p::Key{0x61, false}, 8);
   r.session.OnMessage(p::Text{"x"}, 9);
+  r.session.OnMessage(p::Clipboard{"y"}, 10);
   CHECK(r.input.calls.empty());
 }
 
@@ -176,6 +211,8 @@ TEST(SessionDesktopStateStopsVideoAndResumesWithKeyframe) {
   CHECK(r.out.size() == 1);
   r.session.OnFrame(Unit(200, true, {0x42}), 210);  // no video while locked
   CHECK(r.Count(0x83) == 0);
+  r.session.OnMessage(p::KeyframeRequest{}, 220);  // dropped while not active
+  CHECK(r.video.keyframes == 0);
   r.session.OnDesktop(shs::DesktopState::kActive, 300);
   CHECK(r.out.back().type == 0x8E && r.out.back().payload == Bytes{0});
   CHECK(r.video.keyframes == 1);
@@ -339,7 +376,7 @@ TEST(SessionStartFailureSaysPermissionMissing) {
   std::vector<Msg> out;
   bool closed = false;
   shs::Session s(shs::Session::Ports{[&](p::Bytes b) { out.push_back({b[0], Bytes(b.begin() + 5, b.end())}); },
-                                     [&] { closed = true; }, &video, &input, nullptr});
+                                     [&] { closed = true; }, &video, &input, nullptr, nullptr});
   s.Begin(Hello(), shs::DesktopState::kActive, 0);
   CHECK(closed && out.size() == 1 && out[0].type == 0x8F && out[0].payload[0] == 5);
 }
