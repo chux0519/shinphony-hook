@@ -11,6 +11,7 @@ class FakeSource implements HookSource {
   ScreenStatus status;
   List<Pairing> list;
   String? failWith;
+  bool oldHook = false;
   FakeSource(this.status, [this.list = const []]);
   @override
   String get cliPath => '/opt/hook/shinphony-hook';
@@ -18,12 +19,16 @@ class FakeSource implements HookSource {
   Future<String> version() async => '0.1.0-test';
   @override
   Future<ScreenStatus> screenStatus() async {
+    if (oldHook) throw const CliUnsupported('usage: shinphony-hook [flags] init|status');
     if (failWith != null) throw Exception(failWith);
     return status;
   }
 
   @override
-  Future<List<Pairing>> pairings() async => list;
+  Future<List<Pairing>> pairings() async {
+    if (oldHook) throw const CliUnsupported('pairings: unexpected output');
+    return list;
+  }
 
   final retired = <String>[];
   String? retireFails;
@@ -244,5 +249,21 @@ void main() {
     await pump(t, FakeSource(status(screen: false, input: false)), tab: 1);
     expect(find.text('Allow'), findsNothing);
     expect(find.text('Open System Settings'), findsNWidgets(2));
+  });
+
+  testWidgets('older Hook: remote screen asks for an update, calmly', (t) async {
+    await pump(t, FakeSource(status())..oldHook = true, tab: 1);
+    expect(find.text('Update Hook to use this'), findsOneWidget);
+    expect(find.textContaining('0.1.0-test'), findsOneWidget);
+    expect(find.textContaining('usage'), findsNothing);
+    expect(find.textContaining('Could not'), findsNothing);
+    expect(find.byType(Switch), findsNothing);
+  });
+
+  testWidgets('older Hook: paired phones ask for an update, the version still shows', (t) async {
+    await pump(t, FakeSource(status())..oldHook = true);
+    expect(find.text('Update Hook to use this'), findsOneWidget);
+    expect(find.text('0.1.0-test'), findsOneWidget);
+    expect(find.textContaining('unexpected output'), findsNothing);
   });
 }

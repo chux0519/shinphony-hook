@@ -83,7 +83,9 @@ class StatusView extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: Tok.sm),
             child: Text(model.retireError!, style: Tok.secondary.copyWith(color: Tok.danger)),
           ),
-        if (model.pairingsError != null)
+        if (model.pairingsUnsupported)
+          UpdateHookCard(version: model.version)
+        else if (model.pairingsError != null)
           Text('Could not read pairings: ${model.pairingsError}', style: Tok.secondary.copyWith(color: Tok.danger))
         else if (model.pairings.isEmpty)
           const TokCard(child: Text('No phone is paired yet. Pair from the Shinphony app.', style: Tok.secondary))

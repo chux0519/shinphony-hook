@@ -18,6 +18,9 @@ class HookModel extends ChangeNotifier {
   ScreenStatus screen = const ScreenStatus();
   List<Pairing> pairings = const [];
   String? screenError;
+  /// The installed Hook predates these commands: the view asks for an update.
+  bool screenUnsupported = false;
+  bool pairingsUnsupported = false;
   String? hostError;
   String? pairingsError;
   String? retireError;
@@ -45,12 +48,20 @@ class HookModel extends ChangeNotifier {
       try {
         screen = await s.screenStatus();
         screenError = null;
+        screenUnsupported = false;
+      } on CliUnsupported {
+        screenError = null;
+        screenUnsupported = true;
       } catch (e) {
         screenError = '$e';
       }
       try {
         pairings = await s.pairings();
         pairingsError = null;
+        pairingsUnsupported = false;
+      } on CliUnsupported {
+        pairingsError = null;
+        pairingsUnsupported = true;
       } catch (e) {
         pairingsError = '$e';
       }

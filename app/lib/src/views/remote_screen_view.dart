@@ -33,6 +33,13 @@ class RemoteScreenView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (model.screenUnsupported) {
+      return ListView(padding: const EdgeInsets.all(Tok.xl), children: [
+        const Text('Remote screen', style: Tok.pageTitle),
+        const SizedBox(height: Tok.lg),
+        UpdateHookCard(version: model.version),
+      ]);
+    }
     final s = model.screen;
     final (label, color) = _state(s);
     return ListView(
