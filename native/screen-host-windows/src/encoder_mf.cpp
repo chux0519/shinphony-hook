@@ -150,7 +150,7 @@ HRESULT MfEncoder::Init(ID3D11Device* device, const EncoderConfig& config, Outpu
       hr = E_NOTIMPL;  // hardware encoders are asynchronous
       continue;
     }
-    attrs->SetUINT32(MF_LOW_LATENCY, TRUE);
+    if (config.mfLowLatency >= 0) attrs->SetUINT32(MF_LOW_LATENCY, config.mfLowLatency ? TRUE : FALSE);
 
     e = mft->ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, reinterpret_cast<ULONG_PTR>(deviceManager_.Get()));
     if (FAILED(e)) {
@@ -169,6 +169,9 @@ HRESULT MfEncoder::Init(ID3D11Device* device, const EncoderConfig& config, Outpu
       if (config.rateControlMode >= 0) {
         Note("rcMode", SetUInt32(api.Get(), CODECAPI_AVEncCommonRateControlMode,
                                  static_cast<ULONG>(config.rateControlMode)));
+      }
+      if (config.realTime >= 0) {
+        Note("realTime", SetUInt32(api.Get(), CODECAPI_AVEncCommonRealTime, static_cast<ULONG>(config.realTime)));
       }
       if (config.qualityVsSpeed >= 0) {
         Note("qvs", SetUInt32(api.Get(), CODECAPI_AVEncCommonQualityVsSpeed,
