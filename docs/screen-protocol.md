@@ -76,6 +76,7 @@ Host → client
 | 0x8A | Timing | `u32` capture→encoded µs, `u32` encoded→sent µs (averages since the last Timing), `u16` RTT ms in use, `u8` low-latency rate control on, `u32` frames sent (total), `u32` changed pictures captured (total). Sent with the stats tick when frames went out, else every 2 s as a heartbeat; never while paused. Lets the client tell a still screen from a slow link |
 | 0x8B | Region | `u16 x`, `u16 y`, `u16 width`, `u16 height`: the frames that follow show this part (width 0 = whole picture again). The host captures it at the display's native density (device pixels, capped by the client's max size and 3840), with a new encoder and no new Welcome, so input and cursor stay in full-picture pixels. A capture restart (pause/resume, new size) drops the region and sends Region 0. The client applies it with the next decoded frame and keeps the last whole picture as a backdrop behind it |
 | 0x8D | Caret | `u16 x`, `u16 y`, `u16 width`, `u16 height` (full-picture pixels), `u8 source` (1 Accessibility, 2 the last click). Polled at 10 Hz only while the phone's keyboard is up (CaretWatch) and the session is not paused; sent when it changed |
+| 0x8E | DesktopState | `u8 state`: 0 active, 1 locked (lock or sign-in screen), 2 secure (a UAC prompt or another secure desktop). Sent on every change, and once right after Welcome when not active. While not active the host sends no video frames and drops input (it is never injected into a secure desktop); Timing heartbeats continue. Back to active: DesktopState 0, then a keyframe. Clients that do not know it skip it |
 | 0x8F | Bye | `u8 reason` (1 auth, 2 busy, 3 host stopped, 4 protocol error, 5 permission missing), UTF-8 detail; then close |
 
 ## Host behaviour
@@ -105,6 +106,10 @@ Host → client
 - Capture starts off the session queue with a 10 s limit. An updated app binary can make macOS show a
   screen-recording confirmation on the console that blocks capture until someone answers it. After 10 s the host
   sends `Bye(permission missing, "screen capture did not start")` and frees the session.
+- Locked desktop: when the host's desktop goes to the lock screen or another secure desktop during a session, the
+  host sends DesktopState (1 or 2), stops video and drops input, and writes `desktop: locked` to its status; a new
+  `screen arm` is refused with `locked`. Back on the user's desktop it sends DesktopState 0 and a keyframe. A desktop
+  still not active after 10 minutes ends the session with `Bye(host stopped, "locked")`.
 - Permissions are only checked or requested on the host machine by the user's action in the Hook App; the host never
   opens system dialogs on a client's request.
 - The Hook App remembers the user's switch and starts the host again at launch only when it was left on and Screen

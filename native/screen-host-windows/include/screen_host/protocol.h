@@ -132,6 +132,10 @@ Bytes CursorShape(uint32_t id);
 Bytes Timing(const TimingInfo& timing);
 Bytes Region(uint16_t x, uint16_t y, uint16_t width, uint16_t height);
 Bytes Caret(uint16_t x, uint16_t y, uint16_t width, uint16_t height, uint8_t source);
+// 0x8E: the host's desktop is shown (active), the lock or sign-in screen
+// (locked), or another secure desktop such as a UAC prompt (secure).
+enum class DesktopStateValue : uint8_t { kActive = 0, kLocked = 1, kSecure = 2 };
+Bytes DesktopState(DesktopStateValue state);
 Bytes Bye(ByeReason reason, const std::string& detail);
 
 // Well-formed UTF-8: no overlong forms, surrogates or code points above U+10FFFF.

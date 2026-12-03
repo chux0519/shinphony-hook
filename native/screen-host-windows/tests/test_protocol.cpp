@@ -136,6 +136,9 @@ TEST(ProtocolHostMessagesExactBytes) {
   CHECK(p::Region(1, 2, 3, 4) == Frame(0x8B, {0, 1, 0, 2, 0, 3, 0, 4}));
   CHECK(p::Caret(1, 2, 3, 4, 2) == Frame(0x8D, {0, 1, 0, 2, 0, 3, 0, 4, 2}));
   CHECK(p::HostClipboard("x") == Frame(0x84, {'x'}));
+  CHECK(p::DesktopState(p::DesktopStateValue::kActive) == Frame(0x8E, {0}));
+  CHECK(p::DesktopState(p::DesktopStateValue::kLocked) == Frame(0x8E, {1}));
+  CHECK(p::DesktopState(p::DesktopStateValue::kSecure) == Frame(0x8E, {2}));
   CHECK(p::Timing({1000, 2000, 30, true, 5, 6}) ==
         Frame(0x8A, {0, 0, 0x03, 0xE8, 0, 0, 0x07, 0xD0, 0, 30, 1, 0, 0, 0, 5, 0, 0, 0, 6}));
   CHECK(p::Stats({6'000'000, 1920, 1080, 24, 10, 2, 0x0102}) ==
