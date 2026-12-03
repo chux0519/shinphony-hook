@@ -79,13 +79,14 @@ final class ScreenRefineTests: XCTestCase {
       lock.lock(); if out.keyframe { sizes.append(out.data.count) }; lock.unlock()
     }
     encoder.setBitrate(1_000_000)
+    func keyframes() -> Int { lock.lock(); defer { lock.unlock() }; return sizes.count }
     encoder.encode(picture, captureMicros: 1)
-    RunLoop.current.run(until: Date().addingTimeInterval(1.2))
+    eventually { keyframes() >= 1 }
     encoder.requestKeyframe()
     encoder.encode(picture, captureMicros: 1_200_000)
-    RunLoop.current.run(until: Date().addingTimeInterval(1.2))
+    eventually { keyframes() >= 2 }
     encoder.encode(picture, captureMicros: 2_400_000, refine: true)
-    RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+    eventually { keyframes() >= 3 }
     encoder.close()
     lock.lock(); let got = sizes; lock.unlock()
     XCTAssertEqual(got.count, 3)

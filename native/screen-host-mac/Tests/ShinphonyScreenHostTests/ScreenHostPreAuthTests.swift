@@ -53,7 +53,7 @@ final class ScreenHostPreAuthTests: XCTestCase {
 extension ScreenHostServerTests {
   func testScreenHostServerAllowsAtMostFourUnauthenticatedConnections() {
     let silent = (0..<4).map { _ in WireClient(port: port) }
-    RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+    RunLoop.current.run(until: Date().addingTimeInterval(1.0))
     let extra = WireClient(port: port)
     waitUntil("busy") { extra.snapshot.contains { if case .bye(.busy, _) = $0 { true } else { false } } }
     silent.forEach { $0.cancel() }
