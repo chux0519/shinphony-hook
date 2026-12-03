@@ -16,13 +16,14 @@ add_library(screen_host_core STATIC
   src/input_map.cpp
   src/protocol.cpp
   src/rate.cpp
+  src/session.cpp
   src/ticket.cpp
   src/video_math.cpp
 )
 target_include_directories(screen_host_core PUBLIC include)
 
 enable_testing()
-add_executable(screen_host_tests tests/runner.cpp tests/test_main.cpp tests/test_protocol.cpp tests/test_ticket.cpp tests/test_input.cpp tests/test_rate.cpp)
+add_executable(screen_host_tests tests/runner.cpp tests/test_main.cpp tests/test_protocol.cpp tests/test_ticket.cpp tests/test_input.cpp tests/test_rate.cpp tests/test_session.cpp)
 target_link_libraries(screen_host_tests PRIVATE screen_host_core)
 add_test(NAME screen_host_tests COMMAND screen_host_tests)
 

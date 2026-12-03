@@ -1,0 +1,347 @@
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "check.h"
+#include "screen_host/session.h"
+
+namespace {
+
+namespace p = shs::proto;
+using Bytes = std::vector<uint8_t>;
+
+struct Msg {
+  uint8_t type;
+  Bytes payload;
+};
+
+struct FakeVideo : shs::VideoPipeline {
+  int starts = 0, stops = 0, keyframes = 0, refines = 0;
+  int lastMaxW = -1, lastMaxH = -1;
+  int64_t lastBps = 0;
+  int lastFps = 0;
+  shs::VideoStart Start(int maxW, int maxH, int64_t bps, int fps) override {
+    ++starts;
+    lastMaxW = maxW;
+    lastMaxH = maxH;
+    lastBps = bps;
+    lastFps = fps;
+    shs::VideoStart s;
+    s.ok = true;
+    s.width = maxW ? maxW : 1920;
+    s.height = maxH ? maxH : 1080;
+    s.codec = shs::Codec::kHevc;
+    s.lowLatency = true;
+    return s;
+  }
+  void Stop() override { ++stops; }
+  void RequestKeyframe() override { ++keyframes; }
+  void SetRate(int64_t bps, int fps) override {
+    lastBps = bps;
+    lastFps = fps;
+  }
+  void Refine() override { ++refines; }
+};
+
+struct FakeInput : shs::InputSink {
+  std::vector<std::string> calls;
+  void Pointer(int x, int y, uint8_t b) override {
+    calls.push_back("pointer " + std::to_string(x) + "," + std::to_string(y) + " " + std::to_string(b));
+  }
+  void Scroll(int, int, int dx, int dy) override {
+    calls.push_back("scroll " + std::to_string(dx) + "," + std::to_string(dy));
+  }
+  void Key(uint32_t k, bool d) override { calls.push_back("key " + std::to_string(k) + (d ? " down" : " up")); }
+  void Text(const std::string& t) override { calls.push_back("text " + t); }
+  void Clipboard(const std::string& t) override { calls.push_back("clipboard " + t); }
+  void ReleaseAll() override { calls.push_back("release"); }
+};
+
+struct Rig {
+  FakeVideo video;
+  FakeInput input;
+  std::vector<Msg> out;
+  std::vector<size_t> unsent;  // sizes not yet reported as sent
+  bool closed = false;
+  std::vector<shs::DesktopState> desktops;
+  shs::Session session;
+
+  Rig()
+      : session(shs::Session::Ports{
+            [this](p::Bytes b) {
+              unsent.push_back(b.size());
+              out.push_back({b[0], Bytes(b.begin() + 5, b.end())});
+            },
+            [this] { closed = true; }, &video, &input,
+            [this](shs::DesktopState d) { desktops.push_back(d); }}) {}
+
+  // The transport sends everything queued.
+  void Drain(int64_t now) {
+    for (size_t n : unsent) session.OnSent(n, now);
+    unsent.clear();
+  }
+  std::vector<uint8_t> Types() const {
+    std::vector<uint8_t> t;
+    for (const Msg& m : out) t.push_back(m.type);
+    return t;
+  }
+  size_t Count(uint8_t type) const {
+    size_t n = 0;
+    for (const Msg& m : out) n += m.type == type;
+    return n;
+  }
+};
+
+p::Hello Hello(uint16_t w = 0, uint16_t h = 0) { return p::Hello{1, std::string(64, 'a'), w, h}; }
+
+shs::EncodedUnit Unit(int64_t capture, bool key, Bytes sps = {}) {
+  shs::EncodedUnit u;
+  u.captureMicros = capture;
+  u.encodedMicros = capture + 5'000;
+  u.keyframe = key;
+  if (!sps.empty()) u.parameterSets = {sps, {0x44, 1}};
+  u.sample = {0, 0, 0, 2, 0x26, 1};
+  return u;
+}
+
+TEST(SessionBeginSendsWelcomeAndStats) {
+  Rig r;
+  r.session.Begin(Hello(1280, 720), shs::DesktopState::kActive, 0);
+  CHECK(r.video.starts == 1 && r.video.lastMaxW == 1280 && r.video.lastMaxH == 720);
+  CHECK(r.video.lastFps == 30);
+  CHECK((r.Types() == std::vector<uint8_t>{0x80, 0x85}));
+  CHECK(r.out[0].payload == (Bytes{0, 1, 0x05, 0x00, 0x02, 0xD0, 1}));
+}
+
+TEST(SessionBeginWhileLockedSaysSo) {
+  Rig r;
+  r.session.Begin(Hello(), shs::DesktopState::kLocked, 0);
+  CHECK((r.Types() == std::vector<uint8_t>{0x80, 0x85, 0x8E}));
+  CHECK(r.out.back().payload == Bytes{1});
+}
+
+TEST(SessionVideoFormatBeforeFramesAndOnChange) {
+  Rig r;
+  r.session.Begin(Hello(), shs::DesktopState::kActive, 0);
+  r.out.clear();
+  r.session.OnFrame(Unit(10, true, {0x42, 1}), 20);
+  r.session.OnFrame(Unit(20, false), 30);
+  r.session.OnFrame(Unit(30, true, {0x42, 1}), 40);  // same sets: no new VideoFormat
+  r.session.OnFrame(Unit(40, true, {0x42, 2}), 50);  // changed
+  CHECK((r.Types() == std::vector<uint8_t>{0x82, 0x83, 0x83, 0x83, 0x82, 0x83}));
+  // VideoFrame: u64 capture time, u8 flags, sample.
+  CHECK(r.out[1].payload == (Bytes{0, 0, 0, 0, 0, 0, 0, 10, 1, 0, 0, 0, 2, 0x26, 1}));
+  CHECK(r.out[2].payload[8] == 0);
+}
+
+TEST(SessionPingNetworkAndKeyframe) {
+  Rig r;
+  r.session.Begin(Hello(), shs::DesktopState::kActive, 0);
+  r.out.clear();
+  r.session.OnMessage(p::Ping{0x0102030405060708ull}, 1);
+  CHECK(r.out.size() == 1 && r.out[0].type == 0x81 && r.out[0].payload == (Bytes{1, 2, 3, 4, 5, 6, 7, 8}));
+  r.session.OnMessage(p::KeyframeRequest{}, 2);
+  CHECK(r.video.keyframes == 1);
+  r.session.OnMessage(p::NetworkReport{60}, 3);  // budget becomes 120 ms
+}
+
+TEST(SessionInputForwardedOnlyWhileActive) {
+  Rig r;
+  r.session.Begin(Hello(), shs::DesktopState::kActive, 0);
+  r.session.OnMessage(p::Pointer{10, 20, 1}, 1);
+  r.session.OnMessage(p::Scroll{1, 2, 0, -3}, 2);
+  r.session.OnMessage(p::Key{0x61, true}, 3);
+  r.session.OnMessage(p::Text{"hi"}, 4);
+  r.session.OnMessage(p::Clipboard{"c"}, 5);
+  CHECK((r.input.calls == std::vector<std::string>{"pointer 10,20 1", "scroll 0,-3", "key 97 down", "text hi",
+                                                   "clipboard c"}));
+  r.input.calls.clear();
+  r.session.OnDesktop(shs::DesktopState::kSecure, 6);
+  CHECK(r.input.calls == std::vector<std::string>{"release"});  // held keys/buttons let go
+  r.input.calls.clear();
+  r.session.OnMessage(p::Pointer{10, 20, 0}, 7);
+  r.session.OnMessage(p::Key{0x61, false}, 8);
+  r.session.OnMessage(p::Text{"x"}, 9);
+  CHECK(r.input.calls.empty());
+}
+
+TEST(SessionDesktopStateStopsVideoAndResumesWithKeyframe) {
+  Rig r;
+  r.session.Begin(Hello(), shs::DesktopState::kActive, 0);
+  r.out.clear();
+  r.session.OnDesktop(shs::DesktopState::kLocked, 100);
+  CHECK(r.out.size() == 1 && r.out[0].type == 0x8E && r.out[0].payload == Bytes{1});
+  CHECK(r.desktops == std::vector<shs::DesktopState>{shs::DesktopState::kLocked});
+  r.session.OnDesktop(shs::DesktopState::kLocked, 150);  // no change, nothing sent
+  CHECK(r.out.size() == 1);
+  r.session.OnFrame(Unit(200, true, {0x42}), 210);  // no video while locked
+  CHECK(r.Count(0x83) == 0);
+  r.session.OnDesktop(shs::DesktopState::kActive, 300);
+  CHECK(r.out.back().type == 0x8E && r.out.back().payload == Bytes{0});
+  CHECK(r.video.keyframes == 1);
+  r.session.OnFrame(Unit(400, true, {0x42}), 410);
+  CHECK(r.Count(0x83) == 1);
+}
+
+TEST(SessionLockedTooLongEndsWithBye) {
+  Rig r;
+  r.session.Begin(Hello(), shs::DesktopState::kActive, 0);
+  r.session.OnDesktop(shs::DesktopState::kLocked, 1'000'000);
+  r.session.Tick(1'000'000 + shs::Session::kLockedTimeoutMicros - 1);
+  CHECK(!r.closed);
+  r.session.Tick(1'000'000 + shs::Session::kLockedTimeoutMicros + 1);
+  CHECK(r.closed && r.session.closed());
+  CHECK(r.out.back().type == 0x8F);
+  CHECK(r.out.back().payload == (Bytes{3, 'l', 'o', 'c', 'k', 'e', 'd'}));
+  CHECK(r.video.stops >= 1);
+}
+
+TEST(SessionPauseResume) {
+  Rig r;
+  r.session.Begin(Hello(), shs::DesktopState::kActive, 0);
+  r.out.clear();
+  r.session.OnMessage(p::Pause{}, 10);
+  CHECK(r.video.stops == 1 && r.session.paused());
+  r.session.OnFrame(Unit(20, false), 30);
+  r.session.Tick(5'000'000);  // no heartbeat while paused
+  CHECK(r.out.empty());
+  r.session.OnMessage(p::Resume{}, 5'000'001);
+  CHECK(r.video.starts == 2 && !r.session.paused());
+  CHECK(r.out.size() >= 1 && r.out[0].type == 0x80);
+}
+
+TEST(SessionSettings) {
+  Rig r;
+  r.session.Begin(Hello(), shs::DesktopState::kActive, 0);
+  r.out.clear();
+  r.session.OnMessage(p::Settings{0, 1'000'000, 60, 0, 0}, 10);  // same size: no restart
+  CHECK(r.video.starts == 1);
+  CHECK(r.video.lastBps == 1'000'000 && r.video.lastFps == 60);
+  r.session.OnMessage(p::Settings{0, 1'000'000, 60, 1280, 720}, 20);  // new size: restart, new Welcome
+  CHECK(r.video.starts == 2 && r.video.stops == 1 && r.video.lastMaxW == 1280);
+  CHECK(r.Count(0x80) == 1);
+}
+
+TEST(SessionRefineAfterStillness) {
+  Rig r;
+  r.session.Begin(Hello(), shs::DesktopState::kActive, 0);
+  r.session.OnPicture(0.5, 1'000'000);
+  r.session.Tick(1'200'000);
+  CHECK(r.video.refines == 0);  // not still long enough
+  r.session.Tick(1'300'001);
+  CHECK(r.video.refines == 1);
+  r.session.Tick(1'500'000);
+  CHECK(r.video.refines == 1);  // once per still picture
+  // Too little changed since the last refine.
+  r.session.OnPicture(0.01, 4'000'000);
+  r.session.Tick(4'400'000);
+  CHECK(r.video.refines == 1);
+  // Small changes add up.
+  r.session.OnPicture(0.015, 4'500'000);
+  r.session.Tick(4'900'000);
+  CHECK(r.video.refines == 2);
+  // At most one every 2 s.
+  r.session.OnPicture(0.9, 5'000'000);
+  r.session.Tick(5'400'000);
+  CHECK(r.video.refines == 2);
+  r.session.Tick(6'900'001);
+  CHECK(r.video.refines == 3);
+}
+
+TEST(SessionNoRefineInDataSaver) {
+  Rig r;
+  r.session.Begin(Hello(), shs::DesktopState::kActive, 0);
+  r.session.OnMessage(p::Settings{2, 0, 0, 0, 0}, 1);
+  r.session.OnPicture(0.9, 1'000'000);
+  r.session.Tick(2'000'000);
+  CHECK(r.video.refines == 0);
+}
+
+TEST(SessionAdmitFollowsTheTransportBacklog) {
+  Rig r;
+  r.session.Begin(Hello(), shs::DesktopState::kActive, 0);
+  r.Drain(0);
+  CHECK(r.session.Admit(100'000));
+  shs::EncodedUnit big = Unit(100'000, true, {0x42});
+  big.sample.assign(400'000, 1);  // far over a 250 ms budget at 4 Mbit/s
+  r.session.OnFrame(big, 110'000);
+  CHECK(!r.session.Admit(200'000));
+  r.Drain(210'000);
+  CHECK(r.session.Admit(300'000));
+}
+
+TEST(SessionStatsAndTiming) {
+  Rig r;
+  r.session.Begin(Hello(), shs::DesktopState::kActive, 0);
+  r.out.clear();
+  r.session.Tick(1'000'000);  // nothing changed, no frames: nothing yet
+  CHECK(r.out.empty());
+  r.session.Tick(2'000'001);  // heartbeat
+  CHECK(r.Count(0x8A) == 1);
+  r.out.clear();
+  r.session.OnFrame(Unit(2'100'000, true, {0x42}), 2'105'000);
+  r.Drain(2'106'000);
+  r.out.clear();
+  r.session.Tick(3'100'000);
+  // Stats changed (frames, bytes) and frames went out: both.
+  CHECK(r.Count(0x85) == 1 && r.Count(0x8A) == 1);
+  for (const Msg& m : r.out) {
+    if (m.type == 0x8A) {
+      // capture->encoded 5000 us, encoded->sent 1000 us, rtt 0, low latency 1, 1 frame sent.
+      CHECK(m.payload == (Bytes{0, 0, 0x13, 0x88, 0, 0, 0x03, 0xE8, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0}));
+    }
+  }
+}
+
+TEST(SessionCursor) {
+  Rig r;
+  r.session.Begin(Hello(), shs::DesktopState::kActive, 0);
+  r.out.clear();
+  r.session.OnCursor(5, 6, true);
+  r.session.OnCursor(5, 6, true);
+  r.session.OnCursor(7, 6, true);
+  CHECK(r.Count(0x87) == 2);
+  const Bytes png = {0x89, 'P', 'N', 'G'};
+  r.session.OnCursorImage(1, 2, 32, 32, png);
+  r.session.OnCursorImage(1, 2, 32, 32, Bytes{0x89, 'P', 'N', 'H'});
+  r.session.OnCursorImage(1, 2, 32, 32, png);
+  CHECK(r.Count(0x88) == 2 && r.Count(0x89) == 1);
+  const uint32_t id = shs::Fnv1a(png);
+  CHECK(r.out.back().payload == (Bytes{static_cast<uint8_t>(id >> 24), static_cast<uint8_t>(id >> 16),
+                                       static_cast<uint8_t>(id >> 8), static_cast<uint8_t>(id)}));
+}
+
+TEST(SessionFnv1a) {
+  CHECK(shs::Fnv1a({}) == 0x811C9DC5u);
+  CHECK(shs::Fnv1a({'a'}) == 0xE40C292Cu);
+}
+
+TEST(SessionCloseReleasesInputAndStopsVideo) {
+  Rig r;
+  r.session.Begin(Hello(), shs::DesktopState::kActive, 0);
+  r.session.Close();
+  CHECK(r.video.stops == 1);
+  CHECK(!r.input.calls.empty() && r.input.calls.back() == "release");
+  r.session.Close();  // twice is fine
+  CHECK(r.video.stops == 1);
+}
+
+TEST(SessionStartFailureSaysPermissionMissing) {
+  struct Failing : FakeVideo {
+    shs::VideoStart Start(int, int, int64_t, int) override {
+      shs::VideoStart s;
+      s.error = "screen capture did not start";
+      return s;
+    }
+  };
+  Failing video;
+  FakeInput input;
+  std::vector<Msg> out;
+  bool closed = false;
+  shs::Session s(shs::Session::Ports{[&](p::Bytes b) { out.push_back({b[0], Bytes(b.begin() + 5, b.end())}); },
+                                     [&] { closed = true; }, &video, &input, nullptr});
+  s.Begin(Hello(), shs::DesktopState::kActive, 0);
+  CHECK(closed && out.size() == 1 && out[0].type == 0x8F && out[0].payload[0] == 5);
+}
+
+}  // namespace
