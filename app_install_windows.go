@@ -4,10 +4,15 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 // Windows: the app folder is the one screenHostAppPath finds (hook-app\ next
@@ -22,7 +27,7 @@ func defaultAppSystem(dir string) appSystem {
 			}
 			return filepath.Dir(exe), true
 		},
-		version: func(string) string { return "" }, // recorded at install
+		version: appExeVersion,
 		installPath: func() (string, error) {
 			if over, set, err := appDirOverride(); set {
 				if err != nil {
@@ -81,4 +86,35 @@ func appStagedFolder(unpacked string) string {
 		return filepath.Join(unpacked, entries[0].Name())
 	}
 	return unpacked
+}
+
+// appExeVersion: the ProductVersion of the app's exe ("0.1.0+3": the Flutter
+// runner's VERSIONINFO carries the pubspec version), "" when it has none.
+func appExeVersion(app string) string {
+	return exeProductVersion(filepath.Join(app, screenHostAppExe))
+}
+
+// exeProductVersion reads the StringFileInfo ProductVersion of a PE file in
+// its first listed language (GetFileVersionInfoW, VerQueryValueW).
+func exeProductVersion(path string) string {
+	var zero windows.Handle
+	size, err := windows.GetFileVersionInfoSize(path, &zero)
+	if err != nil || size == 0 || size > 1<<20 {
+		return ""
+	}
+	buf := make([]byte, size)
+	if windows.GetFileVersionInfo(path, 0, size, unsafe.Pointer(&buf[0])) != nil {
+		return ""
+	}
+	var trans *[2]uint16
+	var n uint32
+	if windows.VerQueryValue(unsafe.Pointer(&buf[0]), `\VarFileInfo\Translation`, unsafe.Pointer(&trans), &n) != nil || n < 4 || trans == nil {
+		return ""
+	}
+	var val *uint16
+	sub := fmt.Sprintf(`\StringFileInfo\%04x%04x\ProductVersion`, trans[0], trans[1])
+	if windows.VerQueryValue(unsafe.Pointer(&buf[0]), sub, unsafe.Pointer(&val), &n) != nil || n == 0 || val == nil {
+		return ""
+	}
+	return strings.TrimSpace(windows.UTF16PtrToString(val))
 }
