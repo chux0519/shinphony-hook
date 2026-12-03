@@ -7,7 +7,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -21,6 +23,12 @@ func defaultAppSystem(dir string) appSystem {
 		installed: screenHostAppPath,
 		version:   appBundleVersion,
 		installPath: func() (string, error) {
+			if over, set, err := appDirOverride(); set {
+				if err != nil {
+					return "", err
+				}
+				return filepath.Join(over, screenHostAppName), nil
+			}
 			if app, ok := screenHostAppPath(); ok && unix.Access(filepath.Dir(app), unix.W_OK) == nil {
 				return app, nil
 			}
@@ -41,8 +49,14 @@ func defaultAppSystem(dir string) appSystem {
 		stagedApp: func(d string) string { return filepath.Join(d, screenHostAppName) },
 		verify:    verifyMacApp,
 		quit: func(path string) error {
-			if _, known, running := defaultScreenEnv(resolveStateDir(dir)).readHost(); !known || !running {
+			host, known, running := defaultScreenEnv(resolveStateDir(dir)).readHost()
+			if !known || !running {
 				return nil // not running: nothing to quit
+			}
+			if over, set, _ := appDirOverride(); set {
+				// Tests/CI: a quit event by path could reach the user's app
+				// (same bundle id); end this host's own process instead.
+				return quitScratchApp(host.PID, over, dir)
 			}
 			// The quit event goes through NSApp.terminate, so the host stops cleanly.
 			_, err := screenLaunchRun("/usr/bin/osascript", "-e", appQuitScript(path))
@@ -117,4 +131,24 @@ func verifyMacApp(app string, t appTarget) error {
 func appQuitScript(path string) string {
 	q := strings.ReplaceAll(strings.ReplaceAll(path, `\`, `\\`), `"`, `\"`)
 	return `tell application "` + q + `" to quit`
+}
+
+// quitScratchApp ends the app process pid when its executable lies inside the
+// override directory, then waits for its host to stop.
+func quitScratchApp(pid int, over, dir string) error {
+	out, err := screenLaunchRun("/bin/ps", "-o", "comm=", "-p", strconv.Itoa(pid))
+	exe := strings.TrimSpace(string(out))
+	if err != nil || !strings.HasPrefix(exe, over+"/") {
+		return errors.New("not the scratch app")
+	}
+	if err = syscall.Kill(pid, syscall.SIGTERM); err != nil {
+		return err
+	}
+	for i := 0; i < 20; i++ {
+		if _, _, running := defaultScreenEnv(resolveStateDir(dir)).readHost(); !running {
+			return nil
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	return errors.New("scratch app did not stop")
 }

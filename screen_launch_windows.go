@@ -44,6 +44,13 @@ var (
 // defaultScreenAppCandidates: next to the Hook (hook-app\ in the Hook's own
 // folder), then the per-user install (%LOCALAPPDATA%\Programs\Shinphony Hook).
 func defaultScreenAppCandidates(hookExe string) []string {
+	if dir, set, err := appDirOverride(); set {
+		// Tests/CI: only the app in that directory counts.
+		if err != nil {
+			return nil
+		}
+		return []string{filepath.Join(dir, "Shinphony Hook", screenHostAppExe)}
+	}
 	var out []string
 	if hookExe != "" {
 		out = append(out, filepath.Join(filepath.Dir(hookExe), "hook-app", screenHostAppExe))
