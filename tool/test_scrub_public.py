@@ -127,6 +127,41 @@ class ScrubTests(unittest.TestCase):
             self.assertEqual(findings, [])
             self.assertEqual(scanned, 1)
 
+    def test_git_work_tree_scans_tracked_staged_and_new_files_not_ignored_ones(self):
+        bad = 'mail someone' + AT + 'example.org\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
+
+            def git(*args):
+                subprocess.run(['git', '-C', tmp, *args], check=True, env=env, capture_output=True)
+            git('init', '-q')
+            git('config', 'user.name', 'Dev')
+            git('config', 'user.email', 'dev' + AT + 'example.invalid')
+            root = Path(tmp)
+            (root / '.gitignore').write_text('*.env\ngenerated/\n', encoding='utf-8')
+            (root / 'tracked.md').write_text(bad, encoding='utf-8')
+            git('add', '.gitignore', 'tracked.md')
+            git('commit', '-q', '-m', 'base')
+            (root / 'staged.md').write_text(bad, encoding='utf-8')
+            git('add', 'staged.md')
+            (root / 'new.md').write_text(bad, encoding='utf-8')
+            (root / 'local.env').write_text(bad, encoding='utf-8')
+            (root / 'generated').mkdir()
+            (root / 'generated' / 'x.txt').write_text(bad, encoding='utf-8')
+            findings, scanned = scrub.scan(tmp)
+            self.assertEqual(sorted(Path(f[0]).name for f in findings), ['new.md', 'staged.md', 'tracked.md'])
+            self.assertEqual(scanned, 4)  # .gitignore too
+            # A subdirectory of a work tree lists only its own files.
+            (root / 'sub').mkdir()
+            (root / 'sub' / 'a.md').write_text(bad, encoding='utf-8')
+            (root / 'sub' / 'b.env').write_text(bad, encoding='utf-8')
+            findings, scanned = scrub.scan(root / 'sub')
+            self.assertEqual([Path(f[0]).name for f in findings], ['a.md'])
+            # A tracked file deleted from the tree is not an error.
+            (root / 'tracked.md').unlink()
+            findings, _ = scrub.scan(tmp)
+            self.assertNotIn('tracked.md', [Path(f[0]).name for f in findings])
+
     def test_binary_certificates_are_skipped(self):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / 'root.cer').write_bytes(b'\x30\x82\xff\xfe\x00-----BEGIN ' + b'PRIVATE KEY-----')
