@@ -2,8 +2,9 @@
 
 The remote screen host runs inside the Hook App in the user's desktop session.
 The phone reaches it over SSH through two commands of the Hook CLI. The CLI owns
-the state directory path (`--state-dir`, default `~/.shinphony-agent`) and
-passes it to the host library; nothing here needs the Shinphony desktop app.
+the state directory path (`--state-dir`, default `~/.shinphony-agent`; symlinks
+in it are resolved before the private-directory checks) and passes it to the
+host library; nothing here needs the Shinphony desktop app.
 
 All files live in `<state>/screen-host/`.
 
@@ -38,6 +39,7 @@ Prints `{"ok":true}` or `{"ok":false,"reason":"…"}`:
 | `locked` | the console or the running host reports a locked desktop |
 | `permission-missing` | a running host lacks the screen grant, or the host answered so |
 | `timeout` | no ack within 5 s |
+| `state-dir` | the state directory (after resolving symlinks in its path) is not private to this user |
 
 Checks run in this order and none of them starts the app. Otherwise the CLI
 writes the ticket, starts or wakes the app (`launchScreenHost`), and waits.
@@ -72,6 +74,10 @@ Rewritten atomically on every change:
 `screenHostAppPath() (string, bool)`, `launchScreenHost(stateDir string) error`,
 `screenConsoleDesktop() string` in `screen_launch_<os>.go`; the process start
 time in `screen_proc_<os>.go`. Linux and other targets report not installed.
+
+Every launcher starts the app with `--background --state-dir <the CLI's state dir>`;
+the app (for `cli.json` and its CLI calls) and its host take the state dir from
+`--state-dir`, else `SHINPHONY_HOOK_STATE_DIR`, else `~/.shinphony-agent`.
 
 ### macOS
 

@@ -38,6 +38,12 @@ flutter analyze
 `--background` (used by start at login on Windows and Linux) starts with the
 tray icon only and no window.
 
+`--state-dir <absolute path>` (or `SHINPHONY_HOOK_STATE_DIR`; default
+`~/.shinphony-agent`) is the Hook state directory the app works with: it looks
+for `cli.json` and the CLI there and passes `--state-dir` to every CLI call.
+Launchers start the app with the CLI's own state directory, e.g.
+`--background --state-dir <dir>`.
+
 On Windows one app runs per session (named mutex
 `Local\net.potafree.shinphony.hook`): a second launch brings the running
 app's window forward, or exits quietly when it has `--background`.
@@ -63,7 +69,7 @@ The app reads Hook only through the CLI's JSON commands (`version`,
 uses the first of:
 
 1. `SHINPHONY_HOOK_CLI` (absolute path), for development;
-2. `~/.shinphony-agent/cli.json` = `{"v":1,"path":"<absolute path>"}`, which
+2. `<state dir>/cli.json` = `{"v":1,"path":"<absolute path>"}`, which
    Hook rewrites on install, update and service start (used when the path
    exists);
 3. the newest `shinphony-hook-<sha256>` (`.exe` on Windows) in

@@ -102,10 +102,26 @@ func defaultScreenEnv(stateDir string) screenEnv {
 }
 
 func screenCLI(stateDir string, args []string, stdin io.Reader, stdout io.Writer) error {
-	return screenCLIWith(defaultScreenEnv(stateDir), args, stdin, stdout)
+	// Resolved first, so the app is started on the same path the CLI checks.
+	return screenCLIWith(defaultScreenEnv(resolveStateDir(stateDir)), args, stdin, stdout)
+}
+
+// resolveStateDir follows symlinks in the state directory's path (macOS
+// temp dirs live under /var -> /private/var), so the private-directory checks
+// then run on the real path. A directory that does not exist yet is resolved
+// through its parent.
+func resolveStateDir(dir string) string {
+	if r, err := filepath.EvalSymlinks(dir); err == nil {
+		return r
+	}
+	if r, err := filepath.EvalSymlinks(filepath.Dir(dir)); err == nil {
+		return filepath.Join(r, filepath.Base(dir))
+	}
+	return dir
 }
 
 func screenCLIWith(env screenEnv, args []string, stdin io.Reader, stdout io.Writer) error {
+	env.stateDir = resolveStateDir(env.stateDir)
 	if len(args) != 2 || args[1] != "--json" {
 		return errors.New("usage: " + commandName + " screen status|arm --json")
 	}
@@ -243,7 +259,7 @@ func screenArm(env screenEnv, stdin io.Reader) screenArmResult {
 func (env screenEnv) writeTicket(in screenArmInput, ticket string) string {
 	for _, d := range []string{env.stateDir, env.hostDir(), env.ticketDir()} {
 		if prepareDir(d) != nil {
-			return "host-off"
+			return "state-dir" // not private, or not ours: say so, not host-off
 		}
 	}
 	if _, err := os.Lstat(ticket); err == nil {
