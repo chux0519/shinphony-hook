@@ -57,6 +57,14 @@ var (
 // then ~/Applications. Links are not followed: an installed app is a real
 // bundle directory there.
 func screenHostAppPath() (string, bool) {
+	if dir, set, err := appDirOverride(); set {
+		// Tests/CI: only the bundle in that directory counts.
+		app := filepath.Join(dir, screenHostAppName)
+		if info, e := os.Lstat(app); err != nil || e != nil || !info.IsDir() || bundleIdentifier(app) != screenHostBundleID {
+			return "", false
+		}
+		return app, true
+	}
 	for _, root := range screenAppRoots() {
 		names := []string{screenHostAppName}
 		if entries, err := os.ReadDir(root); err == nil {
@@ -118,7 +126,12 @@ func launchScreenHost(stateDir string) error {
 	if !ok {
 		return errors.New("hook app not installed")
 	}
-	out, err := screenLaunchRun("/usr/bin/open", "-g", "-a", app, "--args", "--background", "--state-dir", stateDir)
+	args := []string{"-g", "-a", app, "--args", "--background", "--state-dir", stateDir}
+	if _, set, _ := appDirOverride(); set {
+		// Tests/CI: a separate instance; the user's app may run with the same id.
+		args = append([]string{"-n"}, args...)
+	}
+	out, err := screenLaunchRun("/usr/bin/open", args...)
 	if err != nil {
 		return fmt.Errorf("open %s: %v: %s", app, err, strings.TrimSpace(string(out)))
 	}

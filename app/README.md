@@ -121,6 +121,13 @@ replaces itself:
 - Windows: unsigned for now (integrity from TUF).
 - Refused while a remote screen session is open (`status.json` `session`) and
   when `minHook` is above this Hook.
+- Tests and CI only: `SHINPHONY_HOOK_APP_DIR=<absolute directory>` makes the
+  CLI look for, install and launch the app in that directory and nowhere else
+  (`<dir>/Shinphony Hook.app`; Windows `<dir>\Shinphony Hook\`). It must be an
+  existing directory, not a symlink; anything else is refused
+  (`app_dir_invalid`), never a fallback to the real location. On macOS the app
+  is then opened as a separate instance (`open -n`) and quit by its own
+  process, because the user's app may run with the same bundle id.
 
 *Update now* in the app updates Hook first (verified as above), then starts
 `app update` detached; the app quits, restarts on the new release and shows the

@@ -112,6 +112,26 @@ type appSystem struct {
 	session     func() bool
 }
 
+// appDirOverride: SHINPHONY_HOOK_APP_DIR, for tests and CI only. When set,
+// the Hook App is looked for, installed and launched in that directory and
+// nowhere else. It must be an absolute path to an existing directory that is
+// not a symlink; an unusable value is an error, never a fallback to the real
+// locations.
+func appDirOverride() (dir string, set bool, err error) {
+	dir = os.Getenv("SHINPHONY_HOOK_APP_DIR")
+	if dir == "" {
+		return "", false, nil
+	}
+	if !filepath.IsAbs(dir) {
+		return dir, true, errors.New("app_dir_invalid")
+	}
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return dir, true, errors.New("app_dir_invalid")
+	}
+	return filepath.Clean(dir), true, nil
+}
+
 func appPlatform() string {
 	if runtime.GOOS == "darwin" {
 		return "darwin-universal"
@@ -133,6 +153,9 @@ func appCLIWith(dir string, sys appSystem, args []string, out io.Writer) error {
 	fail := func(code string) error {
 		enc.Encode(map[string]string{"error": code})
 		return errors.New(code)
+	}
+	if _, set, err := appDirOverride(); set && err != nil {
+		return fail("app_dir_invalid")
 	}
 	ud := filepath.Join(dir, "updates")
 	path, installed := sys.installed()

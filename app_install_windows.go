@@ -24,6 +24,12 @@ func defaultAppSystem(dir string) appSystem {
 		},
 		version: func(string) string { return "" }, // recorded at install
 		installPath: func() (string, error) {
+			if over, set, err := appDirOverride(); set {
+				if err != nil {
+					return "", err
+				}
+				return filepath.Join(over, "Shinphony Hook"), nil
+			}
 			if exe, ok := screenHostAppPath(); ok {
 				return filepath.Dir(exe), nil
 			}
