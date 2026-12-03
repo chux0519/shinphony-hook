@@ -39,6 +39,7 @@ EncodableValue ScreenHostChannel::StatusMap() {
                                           {EncodableValue("input"), EncodableValue(s.inputPermission)},
                                       })},
       {EncodableValue("desktop"), EncodableValue(s.desktop)},
+      {EncodableValue("session"), EncodableValue(s.session)},
   });
 }
 

@@ -1,6 +1,9 @@
 #include "screen_host/input_win.h"
 
 #include <algorithm>
+#include <vector>
+
+#include "screen_host/session.h"
 
 namespace shs {
 
@@ -129,6 +132,45 @@ void InputInjector::ReleaseAll() {
   }
   heldKeys_.clear();
   Send(events);
+}
+
+namespace {
+
+// The integrity level RID of a token (SECURITY_MANDATORY_*_RID), or 0.
+uint32_t TokenIntegrity(HANDLE token) {
+  DWORD size = 0;
+  GetTokenInformation(token, TokenIntegrityLevel, nullptr, 0, &size);
+  std::vector<uint8_t> buf(size);
+  if (!size || !GetTokenInformation(token, TokenIntegrityLevel, buf.data(), size, &size)) return 0;
+  PSID sid = reinterpret_cast<TOKEN_MANDATORY_LABEL*>(buf.data())->Label.Sid;
+  return *GetSidSubAuthority(sid, static_cast<DWORD>(*GetSidSubAuthorityCount(sid) - 1));
+}
+
+}  // namespace
+
+bool ForegroundBlocksInjection() {
+  static const uint32_t own = [] {
+    HANDLE t = nullptr;
+    uint32_t rid = 0;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &t)) {
+      rid = TokenIntegrity(t);
+      CloseHandle(t);
+    }
+    return rid;
+  }();
+  HWND fg = GetForegroundWindow();
+  if (!fg) return false;
+  DWORD pid = 0;
+  GetWindowThreadProcessId(fg, &pid);
+  if (!pid || pid == GetCurrentProcessId()) return false;
+  HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (!process) return false;  // nothing known about it: do not claim a block
+  HANDLE token = nullptr;
+  const bool readable = OpenProcessToken(process, TOKEN_QUERY, &token) != FALSE;
+  const uint32_t rid = readable ? TokenIntegrity(token) : 0;
+  if (token) CloseHandle(token);
+  CloseHandle(process);
+  return InjectionBlocked(readable, rid, own);
 }
 
 bool SetClipboardText(const std::string& utf8) {

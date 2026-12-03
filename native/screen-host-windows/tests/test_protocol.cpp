@@ -137,6 +137,8 @@ TEST(ProtocolHostMessagesExactBytes) {
   CHECK(p::Caret(1, 2, 3, 4, 2) == Frame(0x8D, {0, 1, 0, 2, 0, 3, 0, 4, 2}));
   CHECK(p::HostClipboard("x") == Frame(0x84, {'x'}));
   CHECK(p::DesktopState(p::DesktopStateValue::kActive) == Frame(0x8E, {0}));
+  CHECK(p::InputBlocked(false) == Frame(0x8C, {0}));
+  CHECK(p::InputBlocked(true) == Frame(0x8C, {1}));
   CHECK(p::DesktopState(p::DesktopStateValue::kLocked) == Frame(0x8E, {1}));
   CHECK(p::DesktopState(p::DesktopStateValue::kSecure) == Frame(0x8E, {2}));
   CHECK(p::Timing({1000, 2000, 30, true, 5, 6}) ==

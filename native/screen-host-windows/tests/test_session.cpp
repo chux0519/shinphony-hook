@@ -357,6 +357,35 @@ TEST(DesktopStateFromSessionAndInputDesktop) {
   CHECK(shs::DesktopFrom(false, true) == shs::DesktopState::kActive);
 }
 
+TEST(InputBlockedByAHigherIntegrityForeground) {
+  const uint32_t medium = 0x2000, high = 0x3000, system = 0x4000, low = 0x1000;
+  CHECK(!shs::InjectionBlocked(true, medium, medium));
+  CHECK(!shs::InjectionBlocked(true, low, medium));
+  CHECK(shs::InjectionBlocked(true, high, medium));
+  CHECK(shs::InjectionBlocked(true, system, medium));
+  CHECK(shs::InjectionBlocked(false, 0, medium));  // its token is closed to us: elevated
+  CHECK(!shs::InjectionBlocked(true, high, high));  // an elevated host may inject
+}
+
+TEST(SessionInputBlockedNotice) {
+  Rig r;
+  r.session.Begin(Hello(), shs::DesktopState::kActive, 0);
+  r.out.clear();
+  r.session.OnInputBlocked(false);  // nothing to say: input works
+  CHECK(r.out.empty());
+  r.session.OnInputBlocked(true);
+  CHECK(r.out.size() == 1 && r.out[0].type == 0x8C && r.out[0].payload == Bytes{1});
+  r.session.OnInputBlocked(true);  // never repeated
+  CHECK(r.out.size() == 1);
+  r.session.OnInputBlocked(false);
+  CHECK(r.out.size() == 2 && r.out[1].payload == Bytes{0});
+  // While the desktop is not active DesktopState says it all.
+  r.session.OnDesktop(shs::DesktopState::kLocked, 10);
+  r.out.clear();
+  r.session.OnInputBlocked(true);
+  CHECK(r.Count(0x8C) == 0);
+}
+
 TEST(SessionFnv1a) {
   CHECK(shs::Fnv1a({}) == 0x811C9DC5u);
   CHECK(shs::Fnv1a({'a'}) == 0xE40C292Cu);

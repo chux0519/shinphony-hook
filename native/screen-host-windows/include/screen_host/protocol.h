@@ -136,6 +136,10 @@ Bytes Caret(uint16_t x, uint16_t y, uint16_t width, uint16_t height, uint8_t sou
 // (locked), or another secure desktop such as a UAC prompt (secure).
 enum class DesktopStateValue : uint8_t { kActive = 0, kLocked = 1, kSecure = 2 };
 Bytes DesktopState(DesktopStateValue state);
+// 0x8C: input reaches the desktop (false), or the host's injected input is
+// blocked (true): a window running at a higher integrity level, such as an
+// administrator's, has the focus.
+Bytes InputBlocked(bool blocked);
 Bytes Bye(ByeReason reason, const std::string& detail);
 
 // Well-formed UTF-8: no overlong forms, surrogates or code points above U+10FFFF.

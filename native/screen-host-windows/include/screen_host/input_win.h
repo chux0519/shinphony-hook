@@ -47,6 +47,11 @@ class InputInjector {
   bool lastAccepted_ = true;
 };
 
+// Whether Windows drops this process's injected input now (UIPI): the
+// foreground window belongs to a process at a higher integrity level, such
+// as an administrator's.
+bool ForegroundBlocksInjection();
+
 // Sets the clipboard to UTF-8 text as CF_UNICODETEXT.
 bool SetClipboardText(const std::string& utf8);
 

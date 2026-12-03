@@ -64,10 +64,13 @@ Rewritten atomically on every change:
 
 ```json
 {"v":1,"pid":1234,"startedAt":1764720000000,"enabled":true,"listening":true,
- "port":47310,"permissions":{"screen":true,"input":true},"desktop":"active"}
+ "port":47310,"permissions":{"screen":true,"input":true},"desktop":"active",
+ "session":false}
 ```
 
-`startedAt` is the host process start in unix milliseconds. Another `v` is ignored.
+`startedAt` is the host process start in unix milliseconds. `session` is true
+while an authenticated client session is open (rewritten when one starts and when
+it ends); the Hook App does not update itself while it is true. Another `v` is ignored.
 
 ## Per-OS pieces (Go)
 
