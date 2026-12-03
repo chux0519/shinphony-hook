@@ -5,6 +5,8 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -63,10 +65,49 @@ func TestAppVerifyRefusesAnotherVersion(t *testing.T) {
 	}
 }
 
-func TestAppQuitScriptQuotesThePath(t *testing.T) {
-	got := appQuitScript(`/Users/x/Applications/A "B" \ C.app`)
-	want := `tell application "/Users/x/Applications/A \"B\" \\ C.app" to quit`
-	if got != want {
-		t.Fatalf("script = %s", got)
+// Quitting targets only the instance launched from the bundle being replaced:
+// a quit event by name or bundle id would reach every app with that id (a
+// second copy, e.g. a test install, quit during a real update).
+func TestAppQuitTargetsTheInstanceAtThePath(t *testing.T) {
+	old := screenLaunchRun
+	t.Cleanup(func() { screenLaunchRun = old })
+	var ran [][]string
+	screenLaunchRun = func(name string, args ...string) ([]byte, error) {
+		ran = append(ran, append([]string{name}, args...))
+		return []byte("0 1\n"), nil
+	}
+	path := `/Users/x/Applications/A "B" \ C.app`
+	if err := quitAppAt(path); err != nil {
+		t.Fatal(err)
+	}
+	if len(ran) != 1 || ran[0][0] != "/usr/bin/osascript" || ran[0][1] != "-l" || ran[0][2] != "JavaScript" {
+		t.Fatalf("ran %q", ran)
+	}
+	script, args := ran[0][4], ran[0][5:]
+	if !reflect.DeepEqual(args, []string{path, hookAppBundleID}) {
+		t.Fatalf("args %q: the path goes as an argument, never into the script", args)
+	}
+	for _, want := range []string{"runningApplicationsWithBundleIdentifier", "bundleURL", "stringByResolvingSymlinksInPath", "terminate"} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("script lacks %s", want)
+		}
+	}
+	if strings.Contains(script, "tell application") {
+		t.Fatal("a quit by application name reaches every instance")
+	}
+	// Still running after the wait: an error.
+	screenLaunchRun = func(string, ...string) ([]byte, error) { return []byte("1 1\n"), nil }
+	if err := quitAppAt(path); err == nil {
+		t.Fatal("an instance that did not quit is not an error")
+	}
+}
+
+// The script itself: for a bundle path nothing runs from, it terminates
+// nothing (the id given is one no app has).
+func TestAppQuitScriptRunsAndMatchesNothingElsewhere(t *testing.T) {
+	out, err := screenLaunchRun("/usr/bin/osascript", "-l", "JavaScript", "-e", appQuitJXA,
+		filepath.Join(privateTemp(t), "Nothing.app"), "net.example.no-such-app")
+	if err != nil || strings.TrimSpace(string(out)) != "0 0" {
+		t.Fatalf("script = %q, %v", out, err)
 	}
 }

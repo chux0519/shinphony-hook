@@ -7,9 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -48,29 +46,9 @@ func defaultAppSystem(dir string) appSystem {
 		},
 		stagedApp: func(d string) string { return filepath.Join(d, screenHostAppName) },
 		verify:    verifyMacApp,
-		quit: func(path string) error {
-			host, known, running := defaultScreenEnv(resolveStateDir(dir)).readHost()
-			if !known || !running {
-				return nil // not running: nothing to quit
-			}
-			if over, set, _ := appDirOverride(); set {
-				// Tests/CI: a quit event by path could reach the user's app
-				// (same bundle id); end this host's own process instead.
-				return quitScratchApp(host.PID, over, dir)
-			}
-			// The quit event goes through NSApp.terminate, so the host stops cleanly.
-			_, err := screenLaunchRun("/usr/bin/osascript", "-e", appQuitScript(path))
-			for i := 0; i < 30; i++ {
-				if _, _, running := defaultScreenEnv(resolveStateDir(dir)).readHost(); !running {
-					return nil
-				}
-				time.Sleep(500 * time.Millisecond)
-			}
-			if err == nil {
-				err = errors.New("app did not quit")
-			}
-			return err
-		},
+		// Only the instance launched from this bundle path; another copy
+		// with the same bundle id (a test install) keeps running.
+		quit:    quitAppAt,
 		start:   launchScreenHost,
 		health:  func(since time.Time) bool { return appHealthy(dir, since) },
 		session: func() bool { return appSessionActive(dir) },
@@ -127,28 +105,43 @@ func verifyMacApp(app string, t appTarget) error {
 	return nil
 }
 
-// appQuitScript asks the app at this path to quit.
-func appQuitScript(path string) string {
-	q := strings.ReplaceAll(strings.ReplaceAll(path, `\`, `\\`), `"`, `\"`)
-	return `tell application "` + q + `" to quit`
-}
+// appQuitJXA (JavaScript for Automation; argv: bundle path, bundle id) asks
+// the running apps with this bundle id whose bundle is at that path to quit
+// (NSRunningApplication.terminate: a normal quit, so applicationWillTerminate
+// runs), waits up to 4 s re-reading the running apps, and prints
+// "<still running> <matched>".
+const appQuitJXA = `ObjC.import('AppKit');
+function run(argv) {
+  const want = $(argv[0]).stringByResolvingSymlinksInPath.js;
+  // Re-read each time: a terminated app's object does not update while we wait.
+  function mine() {
+    return $.NSRunningApplication.runningApplicationsWithBundleIdentifier(argv[1]).js.filter(function (a) {
+      const u = a.bundleURL;
+      return !u.isNil() && u.path.stringByResolvingSymlinksInPath.js === want;
+    });
+  }
+  const matched = mine();
+  matched.forEach(function (a) { a.terminate; });
+  let left = matched.length;
+  for (let i = 0; i < 16 && left > 0; i++) {
+    delay(0.25);
+    left = mine().length;
+  }
+  return left + ' ' + matched.length;
+}`
 
-// quitScratchApp ends the app process pid when its executable lies inside the
-// override directory, then waits for its host to stop.
-func quitScratchApp(pid int, over, dir string) error {
-	out, err := screenLaunchRun("/bin/ps", "-o", "comm=", "-p", strconv.Itoa(pid))
-	exe := strings.TrimSpace(string(out))
-	if err != nil || !strings.HasPrefix(exe, over+"/") {
-		return errors.New("not the scratch app")
-	}
-	if err = syscall.Kill(pid, syscall.SIGTERM); err != nil {
-		return err
-	}
-	for i := 0; i < 20; i++ {
-		if _, _, running := defaultScreenEnv(resolveStateDir(dir)).readHost(); !running {
+// quitAppAt quits the Hook App instance running from the bundle at path, if
+// any, and waits for it to end.
+func quitAppAt(path string) error {
+	for try := 0; try < 4; try++ {
+		out, err := screenLaunchRun("/usr/bin/osascript", "-l", "JavaScript", "-e", appQuitJXA, path, hookAppBundleID)
+		if err != nil {
+			return err
+		}
+		fields := strings.Fields(string(out))
+		if len(fields) == 2 && fields[0] == "0" {
 			return nil
 		}
-		time.Sleep(250 * time.Millisecond)
 	}
-	return errors.New("scratch app did not stop")
+	return errors.New("app did not quit")
 }
