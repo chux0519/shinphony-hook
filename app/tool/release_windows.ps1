@@ -1,7 +1,7 @@
 # Local Windows release of the Hook App (unsigned; integrity comes from the
 # signed TUF release that pins the zip's sha256). Builds a given commit of this
 # repo in a clean worktree with Flutter 3.47.9 and writes to <out-dir>:
-#   shinphony-hook-app-<short>+<build>-windows-<arch>.zip, its .sha256, and
+#   shinphony-hook-app-<short>-<build>-windows-<arch>.zip (no '+' in asset names), its .sha256, and
 #   manifest.json {commit, version "<short>+<build>", short, build, arch, file,
 #   sha256, size, flutter, signed, stagingRelease, builtAt}.
 # The zip holds the runner folder in one top folder "Shinphony Hook"; the exe's
@@ -9,22 +9,21 @@
 # The staging release for the zip is hook-app-windows-<short>-<build>.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tool\release_windows.ps1 <commit> <out-dir> -BuildNumber <n> -Release
+#   powershell ... tool\release_windows.ps1 <commit> -BuildNumber <n> -NameOnly   (prints the names, builds nothing)
 #
 # -Release is required; the script refuses whenever SHINPHONY_TEST is set, so
 # a test never builds a release. <n> is the app's own build number, one more
 # than the last release's; it is never derived from anything.
 # The arch is this machine's (amd64 or arm64). flutter must be on PATH.
-param([string]$Commit, [string]$OutDir, [string]$BuildNumber, [switch]$Release)
+param([string]$Commit, [string]$OutDir, [string]$BuildNumber, [switch]$Release, [switch]$NameOnly)
 $ErrorActionPreference = 'Continue'
 $pinnedFlutter = '3.47.9'
 
 function Fail([string]$m) { [Console]::Error.WriteLine("release failed: $m"); exit 1 }
-if (-not $Commit -or -not $OutDir) {
-  [Console]::Error.WriteLine('usage: release_windows.ps1 <commit> <out-dir> -BuildNumber <n> -Release'); exit 2
+if (-not $Commit -or (-not $OutDir -and -not $NameOnly)) {
+  [Console]::Error.WriteLine('usage: release_windows.ps1 <commit> <out-dir> -BuildNumber <n> -Release | <commit> -BuildNumber <n> -NameOnly'); exit 2
 }
 if ($BuildNumber -notmatch '^[1-9][0-9]*$') { Fail "-BuildNumber <positive integer> is required: the app's own build number, one more than the last release" }
-if ($env:SHINPHONY_TEST) { Fail 'SHINPHONY_TEST is set: no release build from a test' }
-if (-not $Release) { Fail '-Release is required: this builds a release zip' }
 if ($env:OS -ne 'Windows_NT') { Fail 'Windows only' }
 $hostArch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 switch ($hostArch) {
@@ -32,9 +31,6 @@ switch ($hostArch) {
   'ARM64' { $arch = 'arm64'; $buildArch = 'arm64' }
   default { Fail "unsupported arch: $hostArch" }
 }
-
-$out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
-if ((Test-Path -LiteralPath $out) -and @(Get-ChildItem -LiteralPath $out -Force).Count -gt 0) { Fail "out-dir is not empty: $out" }
 
 $repo = (& git -C $PSScriptRoot rev-parse --show-toplevel 2>$null | Out-String).Trim()
 if (-not $repo) { Fail 'not inside a git checkout' }
@@ -46,15 +42,23 @@ if (-not $resolved) {
 }
 if (-not $resolved) { Fail "unknown commit: $Commit" }
 
-$found = ''
-try { $found = ((& flutter --version --machine 2>$null | Out-String) | ConvertFrom-Json).frameworkVersion } catch { }
-if ($found -ne $pinnedFlutter) { Fail "Flutter $pinnedFlutter is required (found '$found' on PATH)" }
-
 $pubspec = (& git -C $repo show "${resolved}:app/pubspec.yaml" 2>$null | Out-String)
 if ($pubspec -notmatch '(?m)^version:\s*([0-9]+\.[0-9]+\.[0-9]+)') { Fail "commit $resolved has no app/pubspec.yaml version" }
 $short = $Matches[1]
 $version = "$short+$BuildNumber"
-$name = "shinphony-hook-app-$version-windows-$arch.zip"
+$name = "shinphony-hook-app-$short-$BuildNumber-windows-$arch.zip"
+$staging = "hook-app-windows-$short-$BuildNumber"
+if ($NameOnly) { Write-Output $name; Write-Output $staging; exit 0 }
+
+if ($env:SHINPHONY_TEST) { Fail 'SHINPHONY_TEST is set: no release build from a test' }
+if (-not $Release) { Fail '-Release is required: this builds a release zip' }
+
+$out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
+if ((Test-Path -LiteralPath $out) -and @(Get-ChildItem -LiteralPath $out -Force).Count -gt 0) { Fail "out-dir is not empty: $out" }
+
+$found = ''
+try { $found = ((& flutter --version --machine 2>$null | Out-String) | ConvertFrom-Json).frameworkVersion } catch { }
+if ($found -ne $pinnedFlutter) { Fail "Flutter $pinnedFlutter is required (found '$found' on PATH)" }
 
 $work = Join-Path ([IO.Path]::GetTempPath()) ('hook-release-' + [Guid]::NewGuid().ToString('N'))
 $src = Join-Path $work 'src'
@@ -91,7 +95,7 @@ try {
   $manifest = [ordered]@{
     v = 1; commit = $resolved; version = $version; short = $short; build = [int]$BuildNumber
     arch = $arch; bundleId = 'net.potafree.shinphony.hook'; file = $name; sha256 = $sha; size = $size
-    flutter = $pinnedFlutter; signed = $false; stagingRelease = "hook-app-windows-$short-$BuildNumber"
+    flutter = $pinnedFlutter; signed = $false; stagingRelease = $staging
     builtAt = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
   }
   [IO.File]::WriteAllText((Join-Path $out 'manifest.json'), ($manifest | ConvertTo-Json) + "`n", $utf8)
