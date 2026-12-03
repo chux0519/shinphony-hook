@@ -11,8 +11,9 @@ three views.
 
 The app reads Hook only through the CLI's JSON commands
 (`screen status --json`, `pairings --json`, `version`), never Hook's private
-files. It finds the CLI through `SHINPHONY_HOOK_CLI`, else the newest
-`shinphony-hook-<sha256>` in `~/.shinphony-agent`.
+files. It finds the CLI through `SHINPHONY_HOOK_CLI`, else the path Hook
+writes to `~/.shinphony-agent/cli.json`, else the newest
+`shinphony-hook-<sha256>` there.
 
 ```sh
 flutter test

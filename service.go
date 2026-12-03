@@ -64,6 +64,10 @@ func ensureServiceMode(dir, creds string, automatic bool) error {
 	if err != nil {
 		return err
 	}
+	// apply-update and ensure-service: the app finds the new binary at once.
+	if err = writeCLIPath(dir, exe); err != nil {
+		return err
+	}
 	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dialLocal(ctx, dir) }}
 	defer tr.CloseIdleConnections()
 	c := &http.Client{Transport: tr, Timeout: 2 * time.Second}

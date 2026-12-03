@@ -44,6 +44,39 @@ void main() {
     expect(locateHookCli(env: {}, home: home.path, windows: true), exe.path);
   });
 
+  void cliJson(String body) {
+    final dir = Directory('${home.path}/.shinphony-agent')..createSync(recursive: true);
+    File('${dir.path}/cli.json').writeAsStringSync(body);
+  }
+
+  test('cli.json names the current binary, even when older than another', () {
+    final current = managed('a', DateTime(2026, 11, 1));
+    managed('b', DateTime(2026, 12, 1));
+    cliJson('{"v":1,"path":"${current.path}"}');
+    expect(locateHookCli(env: {}, home: home.path, windows: false), current.path);
+  });
+
+  test('the override still beats cli.json', () {
+    final current = managed('a', DateTime(2026, 11, 1));
+    cliJson('{"v":1,"path":"${current.path}"}');
+    expect(locateHookCli(env: {'SHINPHONY_HOOK_CLI': '/opt/x/shinphony-hook'}, home: home.path, windows: false),
+        '/opt/x/shinphony-hook');
+  });
+
+  test('a bad or stale cli.json falls back to the newest binary', () {
+    final newest = managed('b', DateTime(2026, 12, 1));
+    for (final body in [
+      'junk',
+      '{"v":2,"path":"${newest.path}"}',
+      '{"v":1,"path":"relative/shinphony-hook"}',
+      '{"v":1,"path":"${home.path}/.shinphony-agent/shinphony-hook-${hash('c')}"}',
+      '{"v":1}',
+    ]) {
+      cliJson(body);
+      expect(locateHookCli(env: {}, home: home.path, windows: false), newest.path, reason: body);
+    }
+  });
+
   test('nothing installed', () {
     expect(locateHookCli(env: {}, home: home.path, windows: false), isNull);
   });

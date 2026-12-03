@@ -168,6 +168,9 @@ func installService(dir, creds string) error {
 	if err != nil {
 		return err
 	}
+	if err = writeCLIPath(dir, exe); err != nil {
+		return err
+	}
 	out, err := powershellReported(windowsServiceTaskScript(serviceName(dir), windowsServiceTaskAction(exe, windowsServiceArguments(dir, creds))))
 	if err != nil {
 		return serviceTaskError(out)

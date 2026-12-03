@@ -351,6 +351,9 @@ func serve(ctx context.Context, dir string, send sender, credentialDirs ...strin
 		return err
 	}
 	defer unlock()
+	if exe, e := executablePath(); e == nil {
+		recordServingCLI(dir, exe)
+	}
 	dbpath := filepath.Join(dir, "state.db")
 	for _, p := range []string{dbpath, dbpath + "-wal", dbpath + "-shm"} {
 		if _, err = os.Lstat(p); err == nil {
