@@ -6,21 +6,11 @@
 #include <string>
 #include <vector>
 
+#include "check.h"
 #include "screen_host/nal.h"
 #include "screen_host/video_math.h"
 
 namespace {
-
-int g_failures = 0;
-
-#define CHECK(expr)                                                          \
-  do {                                                                       \
-    if (!(expr)) {                                                           \
-      std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, \
-                   #expr);                                                   \
-      ++g_failures;                                                          \
-    }                                                                        \
-  } while (0)
 
 using Bytes = std::vector<uint8_t>;
 
@@ -30,7 +20,7 @@ Bytes Cat(std::initializer_list<Bytes> parts) {
   return out;
 }
 
-void TestFitSize() {
+TEST(TestFitSize) {
   using shs::FitSize;
   // No limit: native size, even.
   auto s = FitSize(2560, 1440, 0, 0);
@@ -55,7 +45,7 @@ void TestFitSize() {
   CHECK(s.width == 2 && s.height == 2);
 }
 
-void TestSplitAnnexB() {
+TEST(TestSplitAnnexB) {
   const Bytes a = {0x40, 0x01, 0xAA};
   const Bytes b = {0x42, 0x01, 0xBB, 0xCC};
   const Bytes c = {0x26, 0x01, 0x00, 0x00, 0x02, 0xDD};  // 00 00 02 inside is not a start code
@@ -80,7 +70,7 @@ void TestSplitAnnexB() {
   CHECK(shs::SplitAnnexB(stream.data(), stream.size()).empty());
 }
 
-void TestPackHevc() {
+TEST(TestPackHevc) {
   const Bytes vps = {0x40, 0x01, 0x01};
   const Bytes sps = {0x42, 0x01, 0x02};
   const Bytes pps = {0x44, 0x01, 0x03};
@@ -106,7 +96,7 @@ void TestPackHevc() {
   CHECK(packed.sample == Cat({{0, 0, 0, 3}, trail}));
 }
 
-void TestPackH264() {
+TEST(TestPackH264) {
   const Bytes sps = {0x67, 0x64, 0x00, 0x28};
   const Bytes pps = {0x68, 0xEE, 0x3C};
   const Bytes sei = {0x06, 0x05, 0x01};   // SEI is kept
@@ -126,7 +116,7 @@ void TestPackH264() {
   CHECK(packed.sample == Cat({{0, 0, 0, 3}, slice}));
 }
 
-void TestPercentile() {
+TEST(TestPercentile) {
   std::vector<double> v = {5, 1, 4, 2, 3};
   CHECK(shs::Percentile(v, 50) == 3);
   CHECK(shs::Percentile(v, 0) == 1);
@@ -136,17 +126,3 @@ void TestPercentile() {
 }
 
 }  // namespace
-
-int main() {
-  TestFitSize();
-  TestSplitAnnexB();
-  TestPackHevc();
-  TestPackH264();
-  TestPercentile();
-  if (g_failures) {
-    std::fprintf(stderr, "%d check(s) failed\n", g_failures);
-    return 1;
-  }
-  std::printf("all tests passed\n");
-  return 0;
-}
