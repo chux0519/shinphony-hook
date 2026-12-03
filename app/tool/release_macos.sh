@@ -6,7 +6,10 @@
 #   manifest.json {commit, version, build, bundleId, teamId, sha256, archs, notarization, builtAt}.
 # The ops release takes that zip pinned by its sha256 and verifies it again.
 #
-#   sh tool/release_macos.sh <commit> <out-dir> [--skip-notarize]
+#   sh tool/release_macos.sh <commit> <out-dir> --build-number <n> [--skip-notarize]
+#
+# <n> is the app's own build number (CFBundleVersion), one more than the last
+# release's; it is never derived from anything, so it only ever goes up.
 #
 # Notary credentials come from a private env file outside the repo
 # (SHINPHONY_RELEASE_ENV, default ~/.config/shinphony-hook/release.env) with
@@ -18,13 +21,23 @@
 # --skip-notarize stops after signing (a dry run; the zip is not publishable).
 set -eu
 
-usage() { echo "usage: $0 <commit> <out-dir> [--skip-notarize]" >&2; exit 2; }
+usage() { echo "usage: $0 <commit> <out-dir> --build-number <n> [--skip-notarize]" >&2; exit 2; }
 fail() { echo "release failed: $*" >&2; exit 1; }
 
 [ $# -ge 2 ] || usage
 commit=$1 out=$2
-notarize=yes
-[ "${3:-}" = --skip-notarize ] && notarize=no
+shift 2
+notarize=yes build=''
+while [ $# -gt 0 ]; do
+  case $1 in
+    --build-number) [ $# -ge 2 ] || usage; build=$2; shift 2 ;;
+    --skip-notarize) notarize=no; shift ;;
+    *) usage ;;
+  esac
+done
+case $build in
+  ''|0*|*[!0-9]*) fail "--build-number <positive integer> is required: the app's own build number, one more than the last release" ;;
+esac
 [ "$(uname)" = Darwin ] || fail "macOS only"
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -62,7 +75,7 @@ app_dir="$src/app"
 
 echo "building $resolved"
 (cd "$app_dir" && { flutter pub get --offline >/dev/null 2>&1 || flutter pub get >/dev/null; } &&
-  git checkout -q -- pubspec.lock && flutter build macos --release >/dev/null)
+  git checkout -q -- pubspec.lock && flutter build macos --release --build-number "$build" >/dev/null)
 built="$app_dir/build/macos/Build/Products/Release/Shinphony Hook.app"
 [ -d "$built" ] || fail "no app was built"
 
@@ -90,7 +103,6 @@ if [ "$notarize" = yes ]; then
 fi
 
 version=$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' "$app_dir/pubspec.yaml")
-build=$(sed -n 's/^version: *[^+ ]*+\([0-9]*\).*/\1/p' "$app_dir/pubspec.yaml")
 mkdir -p "$out"
 name="shinphony-hook-app-$version-darwin-universal.zip"
 ditto -c -k --keepParent "$staged" "$out/$name"
@@ -101,7 +113,7 @@ archs=$(lipo -archs "$staged/Contents/MacOS/Shinphony Hook")
 python3 - "$out/manifest.json" <<PY
 import json, sys, datetime
 json.dump({
-  "v": 1, "commit": "$resolved", "version": "$version", "build": "$build",
+  "v": 1, "commit": "$resolved", "version": "$version", "build": $build,
   "bundleId": "net.potafree.shinphony.hook", "teamId": "$team", "file": "$name", "sha256": "$sha",
   "archs": "$archs".split(), "notarization": {"status": "$notary_status", "id": "$notary_id"},
   "builtAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -109,8 +121,8 @@ json.dump({
 PY
 
 if [ "$notarize" = yes ]; then
-  sh "$here/verify_macos_release.sh" "$out/$name" --sha256 "$sha" --team "$team"
+  sh "$here/verify_macos_release.sh" "$out/$name" --sha256 "$sha" --team "$team" --build-number "$build"
 else
-  sh "$here/verify_macos_release.sh" "$out/$name" --sha256 "$sha" --team "$team" --unnotarized
+  sh "$here/verify_macos_release.sh" "$out/$name" --sha256 "$sha" --team "$team" --build-number "$build" --unnotarized
 fi
 echo "$out/$name"
