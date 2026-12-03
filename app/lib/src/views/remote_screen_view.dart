@@ -76,9 +76,9 @@ class RemoteScreenView extends StatelessWidget {
         const SectionLabel('Permissions'),
         TokCard(
           child: Column(children: [
-            _grant(model.macos ? 'Screen Recording' : 'Screen capture', s.screenPermission, macScreenRecordingPane),
+            _grant(model.macos ? 'Screen Recording' : 'Screen capture', s.screenPermission, macScreenRecordingPane, screen: true),
             const Divider(height: Tok.xl),
-            _grant(model.macos ? 'Accessibility' : 'Input control', s.inputPermission, macAccessibilityPane),
+            _grant(model.macos ? 'Accessibility' : 'Input control', s.inputPermission, macAccessibilityPane, screen: false),
           ]),
         ),
         if (model.macos && !(s.screenPermission && s.inputPermission))
@@ -99,19 +99,26 @@ class RemoteScreenView extends StatelessWidget {
         DesktopState.unknown => 'Unknown',
       };
 
-  Widget _grant(String name, bool granted, String pane) => Row(children: [
+  Widget _grant(String name, bool granted, String pane, {required bool screen}) => Row(children: [
         StatusDot(granted ? Tok.success : Tok.warning),
         const SizedBox(width: Tok.md),
         Expanded(child: Text(name, style: Tok.body)),
         if (granted)
           const Text('Granted', style: Tok.secondary)
-        else if (model.macos)
+        else if (model.macos) ...[
+          if (model.host.available)
+            TextButton(
+              key: Key(screen ? 'allow-screen' : 'allow-input'),
+              style: TextButton.styleFrom(foregroundColor: Tok.accent),
+              onPressed: () => model.requestGrant(screen: screen),
+              child: const Text('Allow'),
+            ),
           TextButton(
             style: TextButton.styleFrom(foregroundColor: Tok.accent),
             onPressed: () => openUrl(pane),
             child: const Text('Open System Settings'),
-          )
-        else
+          ),
+        ] else
           const Text('Missing', style: Tok.secondary),
       ]);
 }

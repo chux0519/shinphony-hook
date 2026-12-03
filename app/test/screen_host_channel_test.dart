@@ -40,4 +40,16 @@ void main() {
     final host = await MethodChannelScreenHost.connect();
     expect(host.setEnabled(true), throwsA(isA<ScreenHostFailure>().having((e) => e.message, 'message', 'no grant')));
   });
+
+  test('permission requests go to the runner', () async {
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return null;
+    });
+    final host = await MethodChannelScreenHost.connect();
+    await host.requestScreenRecording();
+    await host.requestAccessibility();
+    expect(calls, ['refresh', 'requestScreenRecording', 'requestAccessibility']);
+  });
 }

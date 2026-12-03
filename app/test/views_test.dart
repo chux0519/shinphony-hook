@@ -49,6 +49,11 @@ class FakeHost implements ScreenHostControl {
   int refreshes = 0;
   @override
   Future<void> refresh() async => refreshes++;
+  final requests = <String>[];
+  @override
+  Future<void> requestScreenRecording() async => requests.add('screen');
+  @override
+  Future<void> requestAccessibility() async => requests.add('input');
 }
 
 class FakeLogin implements LoginItem {
@@ -221,5 +226,23 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('unknown_profile'), findsOneWidget);
     expect(find.text('phone-a'), findsOneWidget);
+  });
+
+  testWidgets('remote screen: Allow asks the host for each missing grant', (t) async {
+    final host = FakeHost();
+    await pump(t, FakeSource(status(screen: false, input: false)), tab: 1, host: host);
+    expect(find.text('Allow'), findsNWidgets(2));
+    await t.tap(find.byKey(const Key('allow-screen')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('allow-input')));
+    await t.pumpAndSettle();
+    expect(host.requests, ['screen', 'input']);
+    expect(host.refreshes, greaterThanOrEqualTo(3));
+  });
+
+  testWidgets('remote screen: no Allow without a host or outside macOS', (t) async {
+    await pump(t, FakeSource(status(screen: false, input: false)), tab: 1);
+    expect(find.text('Allow'), findsNothing);
+    expect(find.text('Open System Settings'), findsNWidgets(2));
   });
 }
