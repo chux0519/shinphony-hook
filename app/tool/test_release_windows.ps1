@@ -108,6 +108,12 @@ try {
   Check fail 'release: no build number'   '-BuildNumber'           $rel @($head, (Join-Path $work 'out0'))
   Check fail 'release: build number 1.2'  '-BuildNumber'           $rel @($head, (Join-Path $work 'out0'), '-BuildNumber', '1.2')
   Check fail 'release: build number zero' '-BuildNumber'           $rel @($head, (Join-Path $work 'out0'), '-BuildNumber', '0')
+  # -NameOnly prints the asset and staging release names and builds nothing (also under SHINPHONY_TEST).
+  $short = ((Get-Content -LiteralPath (Join-Path $repo 'app\pubspec.yaml') | Select-String '^version:\s*([0-9.]+)').Matches[0].Groups[1].Value)
+  Check ok   'release: names only'        "shinphony-hook-app-$short-3-windows-" $rel @($head, '-BuildNumber', '3', '-NameOnly')
+  $r = Run-Script $rel @($head, '-BuildNumber', '3', '-NameOnly')
+  Expect (-not $r.text.Contains('+')) 'release: no + in the asset name'
+  Expect ($r.text.Contains("hook-app-windows-$short-3")) 'release: staging release name'
   Remove-Item Env:\SHINPHONY_TEST
   # A Flutter that is not the pinned one: every later step would fail on it too.
   $fake = Join-Path $work 'fakeflutter'
