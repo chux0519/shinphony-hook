@@ -122,8 +122,9 @@ replaces itself:
   The release zip comes from `tool/release_windows.ps1 <commit> <out-dir>
   -BuildNumber <n> -Release` on a Windows machine with Flutter 3.47.9: it builds
   the commit in a clean worktree and writes
-  `shinphony-hook-app-<short>+<n>-windows-<arch>.zip` (the runner folder in one
-  top folder `Shinphony Hook`), its `.sha256` and `manifest.json`.
+  `shinphony-hook-app-<short>-<n>-windows-<arch>.zip` (the runner folder in one
+  top folder `Shinphony Hook`; no `+` in asset names), its `.sha256` and
+  `manifest.json`; `-NameOnly` prints the asset and staging release names.
   `tool/verify_windows_release.ps1` checks such a zip: layout,
   `shinphony_hook_app.exe` and `flutter_windows.dll`, the PE machine and the
   VERSIONINFO ProductVersion `<short>+<n>`. Tests:
