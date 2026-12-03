@@ -92,6 +92,11 @@ Host → client
 - Encode: real time, no frame reordering, keyframe every 4 s or on request, average bitrate from the size (about
   0.1 bit/pixel/frame at 30 fps, capped at 20 Mbit/s); low-latency rate control is requested and the encoder falls
   back to the normal mode when the system refuses it.
+- Colour: the video is 4:2:0, BT.709, limited (video) range. A stream may carry no colour description in its VUI
+  (the Windows host's Media Foundation encoders leave it out); the client then assumes BT.709 limited range.
+- Windows host: DXGI Desktop Duplication, a D3D11 video processor for BGRA to NV12 and scaling, and a Media
+  Foundation hardware encoder with peak-constrained VBR (peak 1.5x the average): with low-latency mode on, some
+  hardware encoders overshoot CBR about 3x. See `native/screen-host-windows/README.md` for measured numbers.
 - Rate: at most the client's max fps; no new frame while more than the send backlog (2 x RTT, 50-250 ms) of video
   is still queued, and a bitrate that backs off while the link is behind and climbs back while it keeps up.
 - Input: mouse moves, button down/up (left/right/other), scroll wheel (line units), keys (keysym → virtual key code

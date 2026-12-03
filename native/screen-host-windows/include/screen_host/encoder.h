@@ -38,6 +38,8 @@ struct EncoderConfig {
   int rateControlMode = eAVEncCommonRateControlMode_PeakConstrainedVBR;
   int lowLatency = 1;
   int qualityVsSpeed = -1;  // 0 fastest .. 100 best
+  int mfLowLatency = 1;     // MF_LOW_LATENCY on the MFT's attributes
+  int realTime = -1;        // CODECAPI_AVEncCommonRealTime
 };
 
 struct EncodedFrame {

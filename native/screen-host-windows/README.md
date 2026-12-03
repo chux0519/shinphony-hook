@@ -43,7 +43,8 @@ Options: `--seconds N`, `--fps N` (default 60), `--max WxH` (0x0 = native),
 bit/pixel at 30 fps, at most 20 Mbit/s), `--animate none|box|full` (a test
 pattern window, scrolling text and a moving bar, that never takes focus),
 `--dump FILE` (Annex B stream), `--trace FILE` (per-frame submit/output
-times), and tuning switches `--rc`, `--low-latency`, `--qvs`, `--gpu-sync`.
+times), and tuning switches `--rc`, `--low-latency`, `--mf-low-latency`,
+`--realtime`, `--qvs`, `--gpu-sync`, `--flush`, `--timer1ms`.
 
 `captureToEncodedMs` runs from `AcquireNextFrame` returning to the encoded
 access unit; `presentToEncodedMs` from DXGI's `LastPresentTime`. CPU is the
@@ -75,7 +76,9 @@ Findings on this GPU:
   refresh (16.7 ms) in a steady 60 fps stream, and 2-5 refreshes (33-84 ms)
   for an isolated frame (2-5 fps input). The copy and the conversion are done
   on the GPU within about 1.6 ms; flushing the context, a 1 ms timer period,
-  low-latency off and quality-vs-speed 0 do not change it. The encoder does not
+  low-latency off, quality-vs-speed 0, `MF_LOW_LATENCY` off and
+  `CODECAPI_AVEncCommonRealTime` (not supported by this encoder) do not
+  change it. The encoder does not
   hold frames for the next input (output arrives without one).
 - The encoder ignores the BT.709 colour attributes on the output type (no
   VUI colour description in the stream); the decoder must assume BT.709

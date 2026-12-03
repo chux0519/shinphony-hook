@@ -36,7 +36,7 @@ struct Options {
   double mbps = 0;  // 0 = from the size
   bench::AnimateMode animate = bench::AnimateMode::kBox;
   std::string out, dump, trace;
-  int rc = eAVEncCommonRateControlMode_PeakConstrainedVBR, lowLatency = 1, qvs = -1, flush = 1, gpuSync = 0, timer1ms = 0;
+  int rc = eAVEncCommonRateControlMode_PeakConstrainedVBR, lowLatency = 1, qvs = -1, flush = 1, gpuSync = 0, timer1ms = 0, mfLowLatency = 1, realTime = -1;
 };
 
 bool Parse(int argc, char** argv, Options* o) {
@@ -65,6 +65,10 @@ bool Parse(int argc, char** argv, Options* o) {
       o->rc = std::atoi(next());
     } else if (a == "--low-latency") {
       o->lowLatency = std::atoi(next());
+    } else if (a == "--mf-low-latency") {
+      o->mfLowLatency = std::atoi(next());
+    } else if (a == "--realtime") {
+      o->realTime = std::atoi(next());
     } else if (a == "--timer1ms") {
       o->timer1ms = std::atoi(next());
     } else if (a == "--gpu-sync") {
@@ -206,6 +210,8 @@ int main(int argc, char** argv) {
   ec.rateControlMode = o.rc;
   ec.lowLatency = o.lowLatency;
   ec.qualityVsSpeed = o.qvs;
+  ec.mfLowLatency = o.mfLowLatency;
+  ec.realTime = o.realTime;
   hr = encoder.Init(device.Get(), ec, [&](const shs::EncodedFrame& f) {
     const int64_t now = shs::NowMicros();
     auto packed = shs::PackAccessUnit(codec, f.annexB, f.size);
