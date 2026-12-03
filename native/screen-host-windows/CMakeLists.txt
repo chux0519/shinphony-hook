@@ -33,9 +33,10 @@ if(WIN32)
     src/convert_d3d.cpp
     src/encoder_mf.cpp
     src/ticket_watcher_win.cpp
+    src/input_win.cpp
   )
   target_include_directories(screen_host_win PUBLIC include)
-  target_link_libraries(screen_host_win PUBLIC screen_host_core d3d11 dxgi mfplat mfuuid strmiids ole32 advapi32)
+  target_link_libraries(screen_host_win PUBLIC screen_host_core d3d11 dxgi mfplat mfuuid strmiids ole32 advapi32 user32)
 
   # The bench runs as a GUI-subsystem program so a scheduled task in the
   # signed-in session shows no console window; it writes its result with --out.
@@ -43,6 +44,6 @@ if(WIN32)
   target_link_libraries(screen_host_bench PRIVATE screen_host_win user32 gdi32 winmm)
   target_link_options(screen_host_bench PRIVATE /ENTRY:mainCRTStartup)
 
-  target_sources(screen_host_tests PRIVATE tests/test_ticket_watcher_win.cpp)
+  target_sources(screen_host_tests PRIVATE tests/test_ticket_watcher_win.cpp tests/test_input_win.cpp)
   target_link_libraries(screen_host_tests PRIVATE screen_host_win advapi32)
 endif()
