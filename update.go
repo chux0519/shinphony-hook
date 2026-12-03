@@ -142,29 +142,34 @@ func (f updateFetcher) DownloadFile(raw string, max int64, _ time.Duration) ([]b
 	return b, nil
 }
 
+// updateHTTPClient replaces the default client in tests (a local TLS fixture).
+var updateHTTPClient *http.Client
+
 func verifiedUpdate(ctx context.Context, dir string, p updatePolicy, progress ...func(string) error) (string, releaseInfo, error) {
-	return verifiedUpdateWithClient(ctx, dir, p, nil, progress...)
+	return verifiedUpdateWithClient(ctx, dir, p, updateHTTPClient, progress...)
 }
 
-func verifiedUpdateWithClient(ctx context.Context, dir string, p updatePolicy, client *http.Client, progress ...func(string) error) (string, releaseInfo, error) {
+// latestRelease refreshes the signed metadata and returns this platform's
+// release, downloading no binary.
+func latestRelease(ctx context.Context, dir string, p updatePolicy, client *http.Client) (*updater.Updater, *metadata.TargetFiles, releaseInfo, error) {
 	var info releaseInfo
 	origins := map[string]bool{}
 	for _, raw := range []string{p.MetadataURL, p.TargetsURL} {
 		u, err := url.Parse(raw)
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-			return "", info, errors.New("invalid_update_origin")
+			return nil, nil, info, errors.New("invalid_update_origin")
 		}
 		origins[u.Scheme+"://"+u.Host] = true
 	}
 	cfg, err := config.New(p.MetadataURL, p.Root)
 	if err != nil {
-		return "", info, err
+		return nil, nil, info, err
 	}
 	cfg.LocalMetadataDir = filepath.Join(dir, "metadata")
 	cfg.LocalTargetsDir = filepath.Join(dir, "targets")
 	for _, path := range []string{cfg.LocalMetadataDir, cfg.LocalTargetsDir} {
 		if err = prepareDir(path); err != nil {
-			return "", info, err
+			return nil, nil, info, err
 		}
 	}
 	cfg.RemoteTargetsURL = p.TargetsURL
@@ -182,17 +187,25 @@ func verifiedUpdateWithClient(ctx context.Context, dir string, p updatePolicy, c
 	cfg.Fetcher = updateFetcher{ctx, origins, &copyClient}
 	u, err := updater.New(cfg)
 	if err != nil {
-		return "", info, err
+		return nil, nil, info, err
 	}
 	if err = u.Refresh(); err != nil {
-		return "", info, err
+		return nil, nil, info, err
 	}
 	target, err := u.GetTargetInfo("agent/" + runtime.GOOS + "-" + runtime.GOARCH)
 	if err != nil {
-		return "", info, err
+		return nil, nil, info, err
 	}
 	if target.Custom == nil || json.Unmarshal(*target.Custom, &info) != nil || info.Sequence <= 0 || info.APIVersion != 2 || info.Platform != runtime.GOOS+"-"+runtime.GOARCH || target.Length <= 0 || target.Length > 64*1024*1024 {
-		return "", info, errors.New("incompatible_release")
+		return nil, nil, info, errors.New("incompatible_release")
+	}
+	return u, target, info, nil
+}
+
+func verifiedUpdateWithClient(ctx context.Context, dir string, p updatePolicy, client *http.Client, progress ...func(string) error) (string, releaseInfo, error) {
+	u, target, info, err := latestRelease(ctx, dir, p, client)
+	if err != nil {
+		return "", info, err
 	}
 	if info.Sequence <= sequence() {
 		return "", info, nil
@@ -235,35 +248,47 @@ func verifiedUpdateWithClient(ctx context.Context, dir string, p updatePolicy, c
 // hourly cooldown is skipped, so the next SSH session updates now. At or above it
 // the cooldown and every other rule stay exactly as they were.
 func checkUpdate(dir, creds string, minSequence int64) error {
+	s, _, err := runUpdate(dir, creds, minSequence, false)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(s)
+}
+
+// runUpdate checks, downloads, verifies and applies a newer release. The
+// automatic path (check-update, the scheduler) obeys the switch and the
+// cooldown; a manual one (`update --now`, the user's button) skips both.
+func runUpdate(dir, creds string, minSequence int64, manual bool) (updateState, releaseInfo, error) {
+	var none releaseInfo
 	ud := filepath.Join(dir, "updates")
 	if err := prepareDir(ud); err != nil {
-		return err
+		return updateState{}, none, err
 	}
 	_ = ensureUpdatesConfigured(dir)
 	unlock, err := lockDir(ud)
 	if err != nil {
-		return errors.New("update_busy")
+		return updateState{}, none, errors.New("update_busy")
 	}
 	defer unlock()
 	var policy updatePolicy
 	if err = readPrivateJSON(filepath.Join(ud, "policy.json"), &policy); err != nil {
-		return errors.New("update_not_configured")
+		return updateState{}, none, errors.New("update_not_configured")
 	}
-	if !policy.Enabled {
-		return errors.New("automatic_updates_disabled")
+	if !policy.Enabled && !manual {
+		return updateState{}, none, errors.New("automatic_updates_disabled")
 	}
 	s := updateState{}
 	if err = readPrivateJSON(filepath.Join(ud, "state.json"), &s); err != nil && !os.IsNotExist(err) {
-		return errors.New("invalid_update_state")
+		return updateState{}, none, errors.New("invalid_update_state")
 	}
-	if !updateDue(s, minSequence, time.Now()) {
-		return json.NewEncoder(os.Stdout).Encode(s)
+	if !manual && !updateDue(s, minSequence, time.Now()) {
+		return s, none, nil
 	}
 	// Persist cooldown before any network request. A killed SSH process cannot
 	// cause each subsequent login to redownload/reapply the same failed release.
 	s = updateState{State: "checking", NextCheck: time.Now().Add(time.Hour).Unix(), Sequence: s.Sequence}
 	if err = saveUpdateState(ud, s); err != nil {
-		return err
+		return s, none, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
@@ -277,7 +302,7 @@ func checkUpdate(dir, creds string, minSequence int64) error {
 	if err == nil && path != "" {
 		s.State = "verifying"
 		if err = saveUpdateState(ud, s); err != nil {
-			return err
+			return s, info, err
 		}
 		// Verify signed release metadata agrees with the actual executable before
 		// allowing it to take over a service. The executable itself is TUF verified.
@@ -309,12 +334,9 @@ func checkUpdate(dir, creds string, minSequence int64) error {
 		s.NextCheck = time.Now().Add(6 * time.Hour).Unix()
 	}
 	if e := saveUpdateState(ud, s); e != nil {
-		return e
+		return s, info, e
 	}
-	if err != nil {
-		return err
-	}
-	return json.NewEncoder(os.Stdout).Encode(s)
+	return s, info, err
 }
 
 // updateDue decides whether this run may talk to the network. The cooldown is
