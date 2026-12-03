@@ -49,20 +49,28 @@ check fail "verify: sha256 mismatch"         "sha256"          sh "$verify" "$go
 check fail "verify: wrong bundle id"         "bundle id"       sh "$verify" "$other_id"
 check fail "verify: ad-hoc signature"        "Developer ID"    sh "$verify" "$good_id"
 check fail "verify: team id is required"     "--team"          sh "$verify" "$good_id" --team
+check fail "verify: build number differs"    "build number"    sh "$verify" "$good_id" --build-number 2
 
 release="$here/release_macos.sh"
+# Never a real release from a test: without a notary config every refusal
+# below happens before anything is built or sent to Apple.
+SHINPHONY_RELEASE_ENV="$work/no-config.env"
+export SHINPHONY_RELEASE_ENV
 repo=$(git -C "$here" rev-parse --show-toplevel)
 head=$(git -C "$repo" rev-parse HEAD)
 check fail "release: no arguments"           "usage"           sh "$release"
-check fail "release: unknown commit"         "unknown commit"  sh "$release" 0123456789abcdef0123 "$work/out1"
+check fail "release: no build number"       "--build-number"  sh "$release" "$head" "$work/out0"
+check fail "release: build number not a positive integer" "--build-number" sh "$release" "$head" "$work/out0" --build-number 1.2
+check fail "release: build number zero"     "--build-number"  sh "$release" "$head" "$work/out0" --build-number 0
+check fail "release: unknown commit"         "unknown commit"  sh "$release" 0123456789abcdef0123 "$work/out1" --build-number 2
 check fail "release: notary config missing"  "notary config" \
-  env SHINPHONY_RELEASE_ENV="$work/missing.env" sh "$release" "$head" "$work/out2"
+  env SHINPHONY_RELEASE_ENV="$work/missing.env" sh "$release" "$head" "$work/out2" --build-number 2
 printf 'NOTARY_KEY_ID=ABC\nNOTARY_ISSUER=00000000-0000-0000-0000-000000000000\nNOTARY_KEY_PATH=%s\n' \
   "$work/nokey.p8" > "$work/partial.env"
 check fail "release: notary key file missing" "notary key" \
-  env SHINPHONY_RELEASE_ENV="$work/partial.env" sh "$release" "$head" "$work/out3"
+  env SHINPHONY_RELEASE_ENV="$work/partial.env" sh "$release" "$head" "$work/out3" --build-number 2
 if grep -q "nokey.p8" "$work/out"; then echo "FAIL release: printed the key path"; fails=$((fails + 1)); else echo "ok   release: key path never printed"; fi
-[ ! -e "$work/out1" ] && [ ! -e "$work/out2" ] && [ ! -e "$work/out3" ] && echo "ok   release: nothing built on a refusal" ||
+[ ! -e "$work/out0" ] && [ ! -e "$work/out1" ] && [ ! -e "$work/out2" ] && [ ! -e "$work/out3" ] && echo "ok   release: nothing built on a refusal" ||
   { echo "FAIL release: wrote output on a refusal"; fails=$((fails + 1)); }
 
 [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
