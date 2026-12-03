@@ -65,6 +65,10 @@ struct EncodedUnit {
 
 using DesktopState = proto::DesktopStateValue;
 
+// locked when the session is locked, secure when another desktop (UAC) has
+// the input, else active.
+DesktopState DesktopFrom(bool sessionLocked, bool inputDesktopIsDefault);
+
 class Session {
  public:
   struct Ports {

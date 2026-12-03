@@ -52,10 +52,12 @@ int wmain(int argc, wchar_t** argv) {
     char line[512];
     snprintf(line, sizeof line,
              "{\"acquired\":%lld,\"pictures\":%lld,\"heldBack\":%lld,\"encoded\":%lld,\"encoderBusy\":%lld,"
-             "\"outputs\":%lld,\"acquireWaitUs\":%lld,\"convertUs\":%lld,\"encodeWaitUs\":%lld,\"encodeUs\":%lld}\n",
+             "\"outputs\":%lld,\"acquireWaitUs\":%lld,\"convertUs\":%lld,\"encodeWaitUs\":%lld,\"encodeUs\":%lld,"
+             "\"inputCalls\":%lld}\n",
              (long long)c.acquired, (long long)c.pictures, (long long)c.heldBack, (long long)c.encoded,
              (long long)c.encoderBusy, (long long)c.outputs, (long long)c.acquireWaitMicros,
-             (long long)c.convertMicros, (long long)c.encodeWaitMicros, (long long)c.encodeMicros);
+             (long long)c.convertMicros, (long long)c.encodeWaitMicros, (long long)c.encodeMicros,
+             (long long)c.inputCalls);
     std::ofstream(statsPath, std::ios::binary | std::ios::trunc) << line;
   }
   host.Stop();
