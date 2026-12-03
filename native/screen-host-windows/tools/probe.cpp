@@ -64,7 +64,9 @@ uint64_t U64(const Bytes& b, size_t at) {
 int wmain(int argc, wchar_t** argv) {
   std::wstring stateDir, dumpPath;
   int pingEveryMs = 1000;
-  int maxFps = 0;  // > 0: Settings with this max fps right after Hello
+  int maxFps = 0;
+  std::wstring logPath;  // a timeline, flushed as it goes
+  int inputEvery = 0;    // > 0: a pointer move (no buttons) every N seconds  // > 0: Settings with this max fps right after Hello
   std::string givenToken;  // armed already (e.g. by `shinphony-hook screen arm`)
   int seconds = 5, maxW = 0, maxH = 0, keyframeAt = -1, pauseAt = -1;
   for (int i = 1; i < argc; ++i) {
@@ -75,6 +77,8 @@ int wmain(int argc, wchar_t** argv) {
     else if (a == L"--keyframe-at" && i + 1 < argc) keyframeAt = _wtoi(argv[++i]);
     else if (a == L"--pause-at" && i + 1 < argc) pauseAt = _wtoi(argv[++i]);
     else if (a == L"--fps" && i + 1 < argc) maxFps = _wtoi(argv[++i]);
+    else if (a == L"--log" && i + 1 < argc) logPath = argv[++i];
+    else if (a == L"--input-every" && i + 1 < argc) inputEvery = _wtoi(argv[++i]);
     else if (a == L"--token" && i + 1 < argc) {
       const std::wstring t = argv[++i];
       for (wchar_t c : t) givenToken.push_back(static_cast<char>(c & 0x7F));
@@ -145,6 +149,14 @@ int wmain(int argc, wchar_t** argv) {
   int lastPingSecond = -1;
   bool keyframeSent = false, paused = false, resumed = false;
   const auto end = t0 + std::chrono::seconds(seconds);
+  std::ofstream log;
+  if (!logPath.empty()) log.open(logPath, std::ios::binary);
+  int framesThisSecond = 0, keysThisSecond = 0, logSecond = 0, lastInputSecond = -1;
+  auto logLine = [&](const std::string& line) {
+    if (!log.is_open()) return;
+    log << line << "\n";
+    log.flush();
+  };
   while (std::chrono::steady_clock::now() < end && byeReason == 0) {
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     const int sec = static_cast<int>(ms / 1000);
@@ -154,6 +166,18 @@ int wmain(int argc, wchar_t** argv) {
       const auto now = std::chrono::duration_cast<std::chrono::microseconds>(
                            std::chrono::steady_clock::now().time_since_epoch()).count();
       sendMsg(p::EncodeClient(p::Ping{static_cast<uint64_t>(now)}));
+    }
+    if (sec != logSecond) {
+      char b[96];
+      std::snprintf(b, sizeof b, "t=%d frames=%d keyframes=%d", logSecond, framesThisSecond, keysThisSecond);
+      logLine(b);
+      logSecond = sec;
+      framesThisSecond = keysThisSecond = 0;
+    }
+    if (inputEvery > 0 && sec % inputEvery == 0 && sec != lastInputSecond && sec > 0) {
+      lastInputSecond = sec;
+      sendMsg(p::EncodeClient(p::Pointer{static_cast<uint16_t>(width / 2), static_cast<uint16_t>(height / 2), 0}));
+      logLine("t=" + std::to_string(sec) + " sent pointer move");
     }
     if (keyframeAt >= 0 && sec >= keyframeAt && !keyframeSent) {
       keyframeSent = true;
@@ -195,7 +219,12 @@ int wmain(int argc, wchar_t** argv) {
                              std::chrono::steady_clock::now().time_since_epoch()).count();
         pongMs.push_back((static_cast<double>(now) - static_cast<double>(U64(pl, 0))) / 1000.0);
       }
-      if (type == 0x8E && !pl.empty()) lastDesktop = pl[0];
+      if (type == 0x8E && !pl.empty()) {
+        lastDesktop = pl[0];
+        logLine("t=" + std::to_string(at / 1000.0) + " DesktopState " + std::to_string(pl[0]));
+      }
+      if (type == 0x80) logLine("t=" + std::to_string(at / 1000.0) + " Welcome");
+      if (type == 0x8F) logLine("t=" + std::to_string(at / 1000.0) + " Bye " + std::to_string(pl.empty() ? 0 : pl[0]));
       if (type == 0x85 && pl.size() >= 4) {
         lastTargetBps = (uint32_t{pl[0]} << 24) | (uint32_t{pl[1]} << 16) | (uint32_t{pl[2]} << 8) | pl[3];
       }
@@ -219,6 +248,8 @@ int wmain(int argc, wchar_t** argv) {
       if (type == 0x83 && pl.size() >= 9) {
         if (firstFrameMs < 0) firstFrameMs = at;
         ++frames;
+        ++framesThisSecond;
+        keysThisSecond += pl[8] & 1;
         keyframes += pl[8] & 1;
         videoBytes += pl.size() - 9;
         size_t at2 = 9;

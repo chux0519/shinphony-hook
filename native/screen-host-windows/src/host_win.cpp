@@ -11,13 +11,7 @@
 namespace shs {
 
 std::string ConsoleDesktopName() {
-  HDESK desk = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
-  if (!desk) return "locked";
-  wchar_t name[64] = {};
-  DWORD needed = 0;
-  const BOOL ok = GetUserObjectInformationW(desk, UOI_NAME, name, sizeof name, &needed);
-  CloseDesktop(desk);
-  return ok && _wcsicmp(name, L"Default") == 0 ? "active" : "locked";
+  return CurrentDesktopState() == DesktopState::kActive ? "active" : "locked";
 }
 
 namespace {
@@ -97,7 +91,7 @@ void ScreenHost::SetEnabled(bool enabled) {
           options_.server, &gate_, WindowsSessionDeps(options_.codec),
           [this] {
             std::lock_guard<std::mutex> l(mu_);
-            return desktop_ == "active" ? DesktopState::kActive : NotActiveDesktopState();
+            return desktop_ == "active" ? DesktopState::kActive : CurrentDesktopState();
           },
           [this](DesktopState d) {
             {

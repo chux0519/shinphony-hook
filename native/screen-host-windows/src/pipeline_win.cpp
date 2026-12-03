@@ -16,19 +16,24 @@ PipelineCounters& GlobalPipelineCounters() {
   return c;
 }
 
-DesktopState NotActiveDesktopState() {
+DesktopState CurrentDesktopState() {
+  bool locked = false;
   WTSINFOEXW* info = nullptr;
   DWORD bytes = 0;
-  DesktopState state = DesktopState::kSecure;
   if (WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSessionInfoEx,
                                   reinterpret_cast<LPWSTR*>(&info), &bytes) &&
       info) {
-    if (info->Level == 1 && info->Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK) {
-      state = DesktopState::kLocked;
-    }
+    locked = info->Level == 1 && info->Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK;
     WTSFreeMemory(info);
   }
-  return state;
+  bool isDefault = false;
+  if (HDESK desk = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS)) {
+    wchar_t name[64] = {};
+    DWORD needed = 0;
+    isDefault = GetUserObjectInformationW(desk, UOI_NAME, name, sizeof name, &needed) && _wcsicmp(name, L"Default") == 0;
+    CloseDesktop(desk);
+  }
+  return DesktopFrom(locked, isDefault);
 }
 
 DxgiPipeline::DxgiPipeline(PipelineEvents events, CodecPreference codec)
@@ -49,7 +54,7 @@ VideoStart DxgiPipeline::Start(int maxWidth, int maxHeight, int64_t bitsPerSecon
     out.error = "no display";
     return out;
   }
-  active_ = OpenCapture();
+  active_ = CurrentDesktopState() == DesktopState::kActive && OpenCapture();
   desktopW_ = display_.desktop.right - display_.desktop.left;
   desktopH_ = display_.desktop.bottom - display_.desktop.top;
   if (active_) {
@@ -226,17 +231,31 @@ void DxgiPipeline::Loop() {
       if (events_.desktop) events_.desktop(s);
     }
   };
-  if (!active_) report(NotActiveDesktopState());
+  if (!active_) report(CurrentDesktopState());
   while (!stop_) {
     if (!active_) {
-      if (OpenCapture()) {
+      const DesktopState now = CurrentDesktopState();
+      if (now == DesktopState::kActive && OpenCapture()) {
         active_ = true;
         forceKeyframe_ = true;
         havePicture = false;
+        lastDesktopCheck_ = NowMicros();
         report(DesktopState::kActive);
       } else {
-        report(NotActiveDesktopState());
+        report(now == DesktopState::kActive ? DesktopState::kSecure : now);
         Sleep(250);
+        continue;
+      }
+    }
+    // A lock may keep Desktop Duplication alive (no new frames): look again
+    // every 250 ms.
+    if (NowMicros() - lastDesktopCheck_ >= 250'000) {
+      lastDesktopCheck_ = NowMicros();
+      const DesktopState now = CurrentDesktopState();
+      if (now != DesktopState::kActive) {
+        active_ = false;
+        pending = false;
+        report(now);
         continue;
       }
     }
@@ -266,7 +285,8 @@ void DxgiPipeline::Loop() {
       } else {
         active_ = false;
         pending = false;
-        report(NotActiveDesktopState());
+        const DesktopState now = CurrentDesktopState();
+        report(now == DesktopState::kActive ? DesktopState::kSecure : now);
       }
       continue;
     }
@@ -308,11 +328,13 @@ void WinInputSink::UpdateGeometry() {
 }
 
 void WinInputSink::Pointer(int x, int y, uint8_t buttons) {
+  ++GlobalPipelineCounters().inputCalls;
   UpdateGeometry();
   injector_.Pointer(x, y, buttons);
 }
 
 void WinInputSink::Scroll(int x, int y, int dx, int dy) {
+  ++GlobalPipelineCounters().inputCalls;
   UpdateGeometry();
   injector_.Scroll(x, y, dx, dy);
 }

@@ -348,6 +348,15 @@ TEST(SessionCursor) {
                                        static_cast<uint8_t>(id >> 8), static_cast<uint8_t>(id)}));
 }
 
+TEST(DesktopStateFromSessionAndInputDesktop) {
+  // Windows 11 keeps Desktop Duplication alive on the lock screen: the WTS
+  // lock state decides, then whether the input desktop is the user's.
+  CHECK(shs::DesktopFrom(/*sessionLocked=*/true, /*inputDesktopIsDefault=*/true) == shs::DesktopState::kLocked);
+  CHECK(shs::DesktopFrom(true, false) == shs::DesktopState::kLocked);
+  CHECK(shs::DesktopFrom(false, false) == shs::DesktopState::kSecure);
+  CHECK(shs::DesktopFrom(false, true) == shs::DesktopState::kActive);
+}
+
 TEST(SessionFnv1a) {
   CHECK(shs::Fnv1a({}) == 0x811C9DC5u);
   CHECK(shs::Fnv1a({'a'}) == 0xE40C292Cu);

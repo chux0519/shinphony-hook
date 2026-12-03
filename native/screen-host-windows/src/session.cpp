@@ -5,6 +5,11 @@
 
 namespace shs {
 
+DesktopState DesktopFrom(bool sessionLocked, bool inputDesktopIsDefault) {
+  if (sessionLocked) return DesktopState::kLocked;
+  return inputDesktopIsDefault ? DesktopState::kActive : DesktopState::kSecure;
+}
+
 uint32_t Fnv1a(const std::vector<uint8_t>& data) {
   uint32_t h = 0x811C9DC5u;
   for (uint8_t b : data) {

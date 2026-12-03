@@ -30,12 +30,14 @@ struct PipelineCounters {
   std::atomic<int64_t> convertMicros{0};   // CopyResource + video processor submit
   std::atomic<int64_t> encodeWaitMicros{0};  // waiting for the encoder to take input
   std::atomic<int64_t> encodeMicros{0};    // capture -> encoded (sum over outputs)
+  std::atomic<int64_t> inputCalls{0};      // input messages handed to SendInput
 };
 PipelineCounters& GlobalPipelineCounters();
 
-// The current session's desktop: locked when its WTS lock state says so,
-// else secure (UAC or another secure desktop).
-DesktopState NotActiveDesktopState();
+// This process's session desktop now: the WTS lock state, then whether the
+// input desktop is the user's ("Default"). Desktop Duplication alone cannot
+// tell: Windows 11 keeps it alive on the lock screen with no new frames.
+DesktopState CurrentDesktopState();
 
 class DxgiPipeline : public VideoPipeline {
  public:
@@ -86,6 +88,7 @@ class DxgiPipeline : public VideoPipeline {
   std::atomic<int64_t> refineCapture_{-1};
   int64_t lastCaptureMicros_ = 0;
   bool active_ = false;
+  int64_t lastDesktopCheck_ = 0;
   DesktopState reported_ = DesktopState::kActive;
 };
 
@@ -94,8 +97,14 @@ class WinInputSink : public InputSink {
   explicit WinInputSink(DxgiPipeline* pipeline) : pipeline_(pipeline) {}
   void Pointer(int x, int y, uint8_t buttons) override;
   void Scroll(int x, int y, int dx, int dy) override;
-  void Key(uint32_t keysym, bool down) override { injector_.Key(keysym, down); }
-  void Text(const std::string& utf8) override { injector_.Text(utf8); }
+  void Key(uint32_t keysym, bool down) override {
+    ++GlobalPipelineCounters().inputCalls;
+    injector_.Key(keysym, down);
+  }
+  void Text(const std::string& utf8) override {
+    ++GlobalPipelineCounters().inputCalls;
+    injector_.Text(utf8);
+  }
   void Clipboard(const std::string& utf8) override { SetClipboardText(utf8); }
   void ReleaseAll() override { injector_.ReleaseAll(); }
 
