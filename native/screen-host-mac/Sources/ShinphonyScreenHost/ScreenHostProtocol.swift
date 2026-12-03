@@ -8,6 +8,12 @@ public enum ScreenHostCodec: UInt8, Sendable {
   case h264 = 2
 }
 
+/// 0x8E: the host's desktop. While it is not active the host sends no frames
+/// and drops input; the heartbeat goes on.
+public enum ScreenHostDesktopState: UInt8, Sendable {
+  case active = 0, locked = 1, secure = 2
+}
+
 public enum ScreenHostByeReason: UInt8, Sendable {
   case auth = 1, busy = 2, hostStopped = 3, protocolError = 4, permissionMissing = 5
 }
@@ -87,6 +93,7 @@ public enum ScreenHostMessage: Equatable, Sendable {
   case caret(x: UInt16, y: UInt16, width: UInt16, height: UInt16, source: UInt8)
   case timing(captureToEncodedMicros: UInt32, encodedToSentMicros: UInt32, rttMillis: UInt16, lowLatency: Bool,
               framesSent: UInt32, pictures: UInt32)
+  case desktopState(ScreenHostDesktopState)
   case bye(reason: ScreenHostByeReason, detail: String)
 
   public static let version: UInt16 = 1
@@ -123,6 +130,7 @@ public enum ScreenHostMessage: Equatable, Sendable {
     case .timing: 0x8A
     case .region: 0x8B
     case .caret: 0x8D
+    case .desktopState: 0x8E
     case .bye: 0x8F
     }
   }
@@ -166,6 +174,8 @@ public enum ScreenHostMessage: Equatable, Sendable {
       p.be(x); p.be(y); p.be(w); p.be(h)
     case let .caretWatch(on):
       p.append(on ? 1 : 0)
+    case let .desktopState(state):
+      p.append(state.rawValue)
     case let .caret(x, y, w, h, source):
       p.be(x); p.be(y); p.be(w); p.be(h); p.append(source)
     case let .timing(encode, queue, rtt, lowLatency, framesSent, pictures):
@@ -241,6 +251,9 @@ public enum ScreenHostMessage: Equatable, Sendable {
       let bps = try r.u32(), width = try r.u16(), height = try r.u16(), qp = try r.u8()
       m = .stats(ScreenHostStats(targetBitsPerSecond: bps, width: width, height: height, refineMaxQP: qp,
                                  frames: try r.u32(), refines: try r.u32(), bytes: try r.u64()))
+    case 0x8E:
+      guard let state = ScreenHostDesktopState(rawValue: try r.u8()) else { throw ScreenHostProtocolError.malformed }
+      m = .desktopState(state)
     case 0x8F:
       guard let reason = ScreenHostByeReason(rawValue: try r.u8()) else { throw ScreenHostProtocolError.malformed }
       m = .bye(reason: reason, detail: try r.string(r.remaining))

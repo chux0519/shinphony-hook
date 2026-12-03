@@ -172,6 +172,54 @@ public final class ScreenHostSession {
   private var authenticated = false
   private var closed = false
 
+  /// Seconds the desktop may stay not active before the session ends.
+  public var lockedTimeout: TimeInterval = 600
+  private var desktop = ScreenHostDesktopState.active
+  private var lockGeneration = 0
+  /// Capture runs while the client has not paused and the desktop is active.
+  private var capturing: Bool { !paused && desktop == .active }
+
+  /// The Mac was locked, switched to another user or came back (0x8E).
+  public func setDesktop(_ state: ScreenHostDesktopState) {
+    queue.async { [self] in applyDesktop(state) }
+  }
+
+  /// On the session queue: no frames and no input while not active; back to
+  /// active, DesktopState 0 then a keyframe; Bye after [lockedTimeout].
+  private func applyDesktop(_ state: ScreenHostDesktopState) {
+    guard state != desktop, !closed else { return }
+    let wasActive = desktop == .active
+    desktop = state
+    guard authenticated else { return }
+    send(ScreenHostMessage.desktopState(state).encoded())
+    if state == .active {
+      lockGeneration += 1
+      encoder?.requestKeyframe()
+      if !paused { startCapture() }
+    } else if wasActive {
+      if !paused { stopCapture() }
+      startLockTimer()
+    }
+  }
+
+  private func startLockTimer() {
+    lockGeneration += 1
+    let generation = lockGeneration
+    queue.asyncAfter(deadline: .now() + lockedTimeout) { [weak self] in
+      guard let self, generation == self.lockGeneration, self.desktop != .active else { return }
+      self.bye(.hostStopped, "locked")
+    }
+  }
+
+  /// On the session queue: capture stops; the next start begins afresh.
+  private func stopCapture() {
+    capture += 1
+    previous = nil
+    source.stop()
+    latest = nil
+    pictures += 1
+  }
+
   /// Called once when the session ends (bye sent or input closed).
   public var onClose: (() -> Void)?
 
@@ -222,7 +270,7 @@ public final class ScreenHostSession {
 
   public func sendClipboard(_ text: String) {
     queue.async { [self] in
-      if authenticated, !closed { send(ScreenHostMessage.hostClipboard(text).encoded()) }
+      if authenticated, !closed, desktop == .active { send(ScreenHostMessage.hostClipboard(text).encoded()) }
     }
   }
 
@@ -247,8 +295,18 @@ public final class ScreenHostSession {
       authenticated = true
       send(ScreenHostMessage.accepted.encoded())
       reader.maxPayload = ScreenHostMessage.maxPayload
+      if desktop != .active {
+        send(ScreenHostMessage.desktopState(desktop).encoded())
+        startLockTimer()
+      }
       startVideo(maxWidth: Int(maxWidth), maxHeight: Int(maxHeight))
       return
+    }
+    if desktop != .active {
+      switch message {
+      case .pointer, .scroll, .key, .clipboard, .text, .caretWatch, .regionRequest, .keyframeRequest: return
+      default: break
+      }
     }
     switch message {
     case let .pointer(x, y, buttons):
@@ -287,7 +345,7 @@ public final class ScreenHostSession {
 
   private func startVideo(maxWidth: Int, maxHeight: Int) {
     request = (maxWidth, maxHeight)
-    startCapture()
+    if capturing { startCapture() }
   }
 
   /// On the session queue: (re)starts capture at [request] off the session
@@ -301,14 +359,14 @@ public final class ScreenHostSession {
     let source = self.source
     let request = self.request
     queue.asyncAfter(deadline: .now() + captureStartTimeout) { [weak self] in
-      guard let self, !started, generation == self.capture, !self.closed, !self.paused else { return }
+      guard let self, !started, generation == self.capture, !self.closed, self.capturing else { return }
       self.bye(.permissionMissing, "screen capture did not start")
     }
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let result = Result {
         try source.start(maxWidth: request.width, maxHeight: request.height) { [weak self] buffer, micros in
           self?.queue.async {
-            guard let self, !self.closed, !self.paused, generation == self.capture, self.encoder != nil else { return }
+            guard let self, !self.closed, self.capturing, generation == self.capture, self.encoder != nil else { return }
             self.offer(buffer, captureMicros: micros)
           }
         }
@@ -316,7 +374,7 @@ public final class ScreenHostSession {
       guard let self else { if case .success = result { source.stop() }; return }
       self.queue.async {
         guard generation == self.capture else { return }
-        guard !self.closed, !self.paused else { if case .success = result { source.stop() }; return }
+        guard !self.closed, self.capturing else { if case .success = result { source.stop() }; return }
         started = true
         switch result {
         case let .success(size): self.captureStarted(size)
@@ -386,7 +444,7 @@ public final class ScreenHostSession {
   /// at the display's native density, capped by the client's size; width 0 =
   /// the whole picture again. Input and cursor stay in full-picture pixels.
   private func setRegion(x: Int, y: Int, width: Int, height: Int) {
-    guard encoder != nil, !paused, videoSize.width > 0 else { return }
+    guard encoder != nil, capturing, videoSize.width > 0 else { return }
     if width == 0 {
       guard region != nil else { return }
       region = nil
@@ -417,24 +475,22 @@ public final class ScreenHostSession {
     encoder?.setBitrate(rate.bitsPerSecond)
     guard (maxWidth, maxHeight) != request else { return }
     request = (maxWidth, maxHeight)
-    guard !paused else { return }
+    guard capturing else { return }
     source.stop()
     startCapture()
   }
 
   private func pause() {
     guard !paused else { return }
+    let wasCapturing = capturing
     paused = true
-    previous = nil
-    source.stop()
-    latest = nil
-    pictures += 1
+    if wasCapturing { stopCapture() }
   }
 
   private func resume() {
     guard paused else { return }
     paused = false
-    startCapture()
+    if capturing { startCapture() }
   }
 
   /// On the session queue: encode [buffer] unless the rate says skip it.
@@ -510,7 +566,7 @@ public final class ScreenHostSession {
   /// On the session queue: Caret when it moved (Accessibility, else the
   /// last click), in full-picture pixels.
   private func pollCaret() {
-    guard caretWatch, !closed, !paused, videoSize.width > 0 else { return }
+    guard caretWatch, !closed, capturing, videoSize.width > 0 else { return }
     let message: ScreenHostMessage
     let frame = source.displayFrame
     if let r = caret?.caretRect(), frame.width > 0, frame.height > 0 {
@@ -542,7 +598,7 @@ public final class ScreenHostSession {
   /// On the session queue: Cursor when the pointer moved (video pixels);
   /// every 100 ms the shape, as an image the first time and by id after.
   private func pollCursor() {
-    guard let cursor, !closed, !paused, encoder != nil else { return }
+    guard let cursor, !closed, capturing, encoder != nil else { return }
     let frame = source.displayFrame
     guard frame.width > 0, frame.height > 0, videoSize.width > 0 else { return }
     let sx = Double(videoSize.width) / frame.width, sy = Double(videoSize.height) / frame.height
@@ -632,7 +688,7 @@ public final class ScreenHostSession {
   private func finish() {
     guard !closed else { return }
     closed = true
-    if authenticated && !paused { source.stop() }
+    if authenticated && capturing { source.stop() }
     encoder?.close()
     encoder = nil
     latest = nil
