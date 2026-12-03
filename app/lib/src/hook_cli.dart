@@ -1,0 +1,77 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'models.dart';
+
+/// Everything the app reads about Hook. The app never parses Hook's private
+/// files: it asks the CLI's JSON commands.
+abstract interface class HookSource {
+  String get cliPath;
+  Future<String> version();
+  Future<ScreenStatus> screenStatus();
+  Future<List<Pairing>> pairings();
+}
+
+class CliFailure implements Exception {
+  final String message;
+  const CliFailure(this.message);
+  @override
+  String toString() => message;
+}
+
+typedef ProcessRunner = Future<ProcessResult> Function(String executable, List<String> args);
+
+Future<ProcessResult> _run(String exe, List<String> args) =>
+    Process.run(exe, args, stdoutEncoding: utf8, stderrEncoding: utf8);
+
+class HookCli implements HookSource {
+  @override
+  final String cliPath;
+  final ProcessRunner _runner;
+  final Duration timeout;
+
+  HookCli(this.cliPath, {ProcessRunner? runner, this.timeout = const Duration(seconds: 15)})
+      : _runner = runner ?? _run;
+
+  Future<String> _out(List<String> args) async {
+    final ProcessResult r;
+    try {
+      r = await _runner(cliPath, args).timeout(timeout);
+    } on TimeoutException {
+      throw CliFailure('${args.first}: no answer within ${timeout.inSeconds} s');
+    } on ProcessException catch (e) {
+      throw CliFailure(e.message);
+    }
+    if (r.exitCode != 0) {
+      final err = '${r.stderr}'.trim();
+      throw CliFailure(err.isEmpty ? '${args.first}: exit ${r.exitCode}' : err);
+    }
+    return '${r.stdout}';
+  }
+
+  Future<Map<String, dynamic>> _json(List<String> args) async {
+    final out = await _out(args);
+    try {
+      final v = jsonDecode(out);
+      if (v is Map<String, dynamic>) return v;
+    } on FormatException {
+      // fall through
+    }
+    throw CliFailure('${args.first}: unexpected output');
+  }
+
+  @override
+  Future<String> version() async => (await _out(['version'])).trim();
+
+  @override
+  Future<ScreenStatus> screenStatus() async => ScreenStatus.fromJson(await _json(['screen', 'status', '--json']));
+
+  @override
+  Future<List<Pairing>> pairings() async {
+    final j = await _json(['pairings', '--json']);
+    if (j['error'] is String) throw CliFailure(j['error'] as String);
+    final list = j['pairings'] is List ? j['pairings'] as List : const [];
+    return list.whereType<Map<String, dynamic>>().map(Pairing.fromJson).toList();
+  }
+}
