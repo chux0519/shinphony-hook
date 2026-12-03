@@ -140,4 +140,11 @@ void main() {
     expect(HookCli('/x', runner: r.call).screenStatus(),
         throwsA(allOf(isA<CliFailure>(), isNot(isA<CliUnsupported>()))));
   });
+
+  test('build-info gives the release sequence', () async {
+    final r = FakeRunner({'build-info': ok('{"sequence":2026113001,"apiVersion":2,"platform":"darwin-arm64"}\n')});
+    final b = await HookCli('/x', runner: r.call).buildInfo();
+    expect(b.sequence, 2026113001);
+    expect(b.platform, 'darwin-arm64');
+  });
 }

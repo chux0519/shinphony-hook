@@ -100,3 +100,15 @@ class Pairing {
     );
   }
 }
+
+/// `shinphony-hook build-info`: the release sequence (0 = development build).
+class BuildInfo {
+  final int sequence;
+  final String platform;
+  const BuildInfo({this.sequence = 0, this.platform = ''});
+  factory BuildInfo.fromJson(Map<String, dynamic> j) => BuildInfo(
+        sequence: j['sequence'] is int ? j['sequence'] as int : 0,
+        platform: j['platform'] is String ? j['platform'] as String : '',
+      );
+  String? get release => sequence > 0 ? 'hook-v$sequence' : null;
+}

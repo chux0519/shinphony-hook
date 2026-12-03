@@ -15,6 +15,7 @@ class HookModel extends ChangeNotifier {
   String? loginError;
 
   String? version;
+  BuildInfo? build;
   ScreenStatus screen = const ScreenStatus();
   List<Pairing> pairings = const [];
   String? screenError;
@@ -55,6 +56,11 @@ class HookModel extends ChangeNotifier {
         version = await s.version();
       } catch (_) {
         version = null;
+      }
+      try {
+        build = await s.buildInfo();
+      } catch (_) {
+        build = null;
       }
       // With the host in this app the CLI's answer only tells whether this
       // Hook can hand a phone over to it (`screen arm`).

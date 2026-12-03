@@ -77,6 +77,40 @@ void main() {
     }
   });
 
+  test('the service label follows the state directory', () {
+    expect(hookServiceLabel('/home/example/.shinphony-agent'), 'net.potafree.shinphony.agent.113d2e6b56cd');
+  });
+
+  test('without cli.json: the binary the service runs, even when older', () {
+    final running = managed('a', DateTime(2026, 11, 1));
+    managed('b', DateTime(2026, 12, 1));
+    final plist = '<plist><dict><key>ProgramArguments</key><array><string>${running.path}</string>'
+        '<string>--state-dir</string><string>${home.path}/.shinphony-agent</string><string>serve</string></array></dict></plist>';
+    String? definition(String stateDir) => stateDir == '${home.path}/.shinphony-agent' ? plist : null;
+    expect(locateHookCli(env: {}, home: home.path, windows: false, serviceDefinition: definition), running.path);
+  });
+
+  test('a service naming a binary that is gone or elsewhere is ignored', () {
+    final newest = managed('b', DateTime(2026, 12, 1));
+    for (final text in [
+      'ExecStart="${home.path}/.shinphony-agent/shinphony-hook-${hash('c')}" serve',
+      'ExecStart="/tmp/shinphony-hook-${hash('b')}" serve',
+      'nothing here',
+    ]) {
+      expect(locateHookCli(env: {}, home: home.path, windows: false, serviceDefinition: (_) => text), newest.path,
+          reason: text);
+    }
+  });
+
+  test('cli.json still comes before the service', () {
+    final current = managed('a', DateTime(2026, 11, 1));
+    final other = managed('b', DateTime(2026, 12, 1));
+    cliJson('{"v":1,"path":"${current.path}"}');
+    expect(
+        locateHookCli(env: {}, home: home.path, windows: false, serviceDefinition: (_) => 'ExecStart="${other.path}"'),
+        current.path);
+  });
+
   test('nothing installed', () {
     expect(locateHookCli(env: {}, home: home.path, windows: false), isNull);
   });

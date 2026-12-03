@@ -17,6 +17,9 @@ class FakeSource implements HookSource {
   String get cliPath => '/opt/hook/shinphony-hook';
   @override
   Future<String> version() async => '0.1.0-test';
+  int sequence = 0;
+  @override
+  Future<BuildInfo> buildInfo() async => BuildInfo(sequence: sequence, platform: 'darwin-arm64');
   int screenCalls = 0;
   @override
   Future<ScreenStatus> screenStatus() async {
@@ -108,8 +111,8 @@ void main() {
         'last': {'code': 'delivered', 'at': '2026-12-01T08:00:00Z'}}),
     ]);
     await pump(t, src);
-    expect(find.text('0.1.0-test'), findsOneWidget);
-    expect(find.text('phone-a'), findsOneWidget);
+    expect(find.textContaining('0.1.0-test'), findsOneWidget);
+    expect(find.textContaining('phone-a'), findsOneWidget);
     expect(find.textContaining('delivered'), findsOneWidget);
   });
 
@@ -215,7 +218,7 @@ void main() {
     await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();
     expect(src.retired, isEmpty);
-    expect(find.text('phone-a'), findsOneWidget);
+    expect(find.textContaining('phone-a'), findsOneWidget);
   });
 
   testWidgets('retire after confirming removes the phone from the list', (t) async {
@@ -226,8 +229,8 @@ void main() {
     await t.tap(find.widgetWithText(TextButton, 'Retire'));
     await t.pumpAndSettle();
     expect(src.retired, ['phone-a']);
-    expect(find.text('phone-a'), findsNothing);
-    expect(find.text('phone-b'), findsOneWidget);
+    expect(find.textContaining('phone-a'), findsNothing);
+    expect(find.textContaining('phone-b'), findsOneWidget);
   });
 
   testWidgets('a failed retire is shown and the list stays', (t) async {
@@ -238,7 +241,7 @@ void main() {
     await t.tap(find.widgetWithText(TextButton, 'Retire'));
     await t.pumpAndSettle();
     expect(find.textContaining('unknown_profile'), findsOneWidget);
-    expect(find.text('phone-a'), findsOneWidget);
+    expect(find.byKey(const Key('retire-phone-a')), findsOneWidget);
   });
 
   testWidgets('remote screen: Allow asks the host for each missing grant', (t) async {
@@ -271,7 +274,7 @@ void main() {
   testWidgets('older Hook: paired phones ask for an update, the version still shows', (t) async {
     await pump(t, FakeSource(status())..oldHook = true);
     expect(find.text('Update Hook to use this'), findsOneWidget);
-    expect(find.text('0.1.0-test'), findsOneWidget);
+    expect(find.textContaining('0.1.0-test'), findsWidgets);
     expect(find.textContaining('unexpected output'), findsNothing);
   });
 
@@ -310,5 +313,31 @@ void main() {
     await pump(t, src, tab: 1, host: host);
     expect(src.screenCalls, greaterThan(0));
     expect(find.text('Ready'), findsOneWidget);
+  });
+
+  testWidgets('status: a release Hook shows its release and the binary in use', (t) async {
+    final src = FakeSource(status())..sequence = 2026113001;
+    await pump(t, src);
+    expect(find.text('hook-v2026113001'), findsOneWidget);
+    expect(find.textContaining('0.1.0-test'), findsNothing);
+    expect(find.textContaining('shinphony-hook'), findsOneWidget); // the CLI path, shortened
+  });
+
+  testWidgets('status: a development build shows its version', (t) async {
+    await pump(t, FakeSource(status()));
+    expect(find.textContaining('0.1.0-test'), findsOneWidget);
+  });
+
+  testWidgets('pairing rows: no full 40-hex id, short id and paired date instead', (t) async {
+    const id = '0123456789abcdef0123456789abcdef01234567';
+    await pump(t, FakeSource(status(), [
+      Pairing.fromJson({'profile': id, 'lane': 'relay', 'created': '2026-11-30T10:00:00Z',
+        'last': {'code': 'accepted', 'at': '2026-12-01T08:00:00Z'}}),
+    ]));
+    expect(find.textContaining(id), findsNothing);
+    expect(find.textContaining('01234567'), findsOneWidget);
+    expect(find.textContaining('Phone paired'), findsOneWidget);
+    expect(find.textContaining('Last: accepted'), findsOneWidget);
+    expect(find.byKey(const Key('retire-$id')), findsOneWidget);
   });
 }
