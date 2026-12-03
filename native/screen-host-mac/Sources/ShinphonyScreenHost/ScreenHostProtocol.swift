@@ -94,6 +94,7 @@ public enum ScreenHostMessage: Equatable, Sendable {
   case timing(captureToEncodedMicros: UInt32, encodedToSentMicros: UInt32, rttMillis: UInt16, lowLatency: Bool,
               framesSent: UInt32, pictures: UInt32)
   case desktopState(ScreenHostDesktopState)
+  case inputBlocked(Bool)
   case bye(reason: ScreenHostByeReason, detail: String)
 
   public static let version: UInt16 = 1
@@ -131,6 +132,7 @@ public enum ScreenHostMessage: Equatable, Sendable {
     case .region: 0x8B
     case .caret: 0x8D
     case .desktopState: 0x8E
+    case .inputBlocked: 0x8C
     case .bye: 0x8F
     }
   }
@@ -176,6 +178,8 @@ public enum ScreenHostMessage: Equatable, Sendable {
       p.append(on ? 1 : 0)
     case let .desktopState(state):
       p.append(state.rawValue)
+    case let .inputBlocked(on):
+      p.append(on ? 1 : 0)
     case let .caret(x, y, w, h, source):
       p.be(x); p.be(y); p.be(w); p.be(h); p.append(source)
     case let .timing(encode, queue, rtt, lowLatency, framesSent, pictures):
@@ -251,6 +255,7 @@ public enum ScreenHostMessage: Equatable, Sendable {
       let bps = try r.u32(), width = try r.u16(), height = try r.u16(), qp = try r.u8()
       m = .stats(ScreenHostStats(targetBitsPerSecond: bps, width: width, height: height, refineMaxQP: qp,
                                  frames: try r.u32(), refines: try r.u32(), bytes: try r.u64()))
+    case 0x8C: m = .inputBlocked(try r.u8() != 0)
     case 0x8E:
       guard let state = ScreenHostDesktopState(rawValue: try r.u8()) else { throw ScreenHostProtocolError.malformed }
       m = .desktopState(state)

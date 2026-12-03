@@ -10,6 +10,7 @@ public final class ScreenHostServer {
   private let ports: ClosedRange<UInt16>
   private let makeCursor: () -> ScreenCursorSource?
   private let makeCaret: () -> ScreenCaretSource?
+  private let inputBlocked: (() -> Bool)?
   private let queue = DispatchQueue(label: "shinphony.screen-host.server")
   private var listener: NWListener?
   private var armed: (token: String, expires: Date)?
@@ -48,7 +49,9 @@ public final class ScreenHostServer {
   public init(makeSource: @escaping () -> ScreenFrameSource, sink: ScreenInputSink,
               ports: ClosedRange<UInt16> = ScreenHostServer.defaultPorts,
               makeCursor: @escaping () -> ScreenCursorSource? = { nil },
-              makeCaret: @escaping () -> ScreenCaretSource? = { nil }) {
+              makeCaret: @escaping () -> ScreenCaretSource? = { nil },
+              inputBlocked: (() -> Bool)? = nil) {
+    self.inputBlocked = inputBlocked
     self.makeCursor = makeCursor
     self.makeCaret = makeCaret
     self.makeSource = makeSource
@@ -153,6 +156,7 @@ public final class ScreenHostServer {
       caret: makeCaret(),
       send: { data, done in connection.send(content: data, completion: .contentProcessed { _ in done() }) })
     box.session = s
+    s.inputBlockedProbe = inputBlocked
     s.setDesktop(desktop)
     s.onClose = { [weak self, weak connection] in
       self?.queue.async {

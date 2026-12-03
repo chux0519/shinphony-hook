@@ -172,6 +172,32 @@ public final class ScreenHostSession {
   private var authenticated = false
   private var closed = false
 
+  /// True while the system swallows injected input (on the Mac: Secure
+  /// Input); polled every [inputBlockedInterval] once the client is accepted.
+  public var inputBlockedProbe: (() -> Bool)?
+  public var inputBlockedInterval: TimeInterval = 0.5
+  private var inputBlockedTimer: DispatchSourceTimer?
+  private var inputBlockedReported = false
+
+  /// On the session queue: 0x8C on change, never 0 first, not while the
+  /// desktop is not active (DesktopState covers that).
+  private func checkInputBlocked() {
+    guard authenticated, !closed, desktop == .active, let probe = inputBlockedProbe else { return }
+    let blocked = probe()
+    guard blocked != inputBlockedReported else { return }
+    inputBlockedReported = blocked
+    send(ScreenHostMessage.inputBlocked(blocked).encoded())
+  }
+
+  private func startInputBlockedPolling() {
+    guard inputBlockedProbe != nil, inputBlockedTimer == nil else { return }
+    let timer = DispatchSource.makeTimerSource(queue: queue)
+    timer.schedule(deadline: .now(), repeating: inputBlockedInterval)
+    timer.setEventHandler { [weak self] in self?.checkInputBlocked() }
+    timer.resume()
+    inputBlockedTimer = timer
+  }
+
   /// Seconds the desktop may stay not active before the session ends.
   public var lockedTimeout: TimeInterval = 600
   private var desktop = ScreenHostDesktopState.active
@@ -295,6 +321,7 @@ public final class ScreenHostSession {
       authenticated = true
       send(ScreenHostMessage.accepted.encoded())
       reader.maxPayload = ScreenHostMessage.maxPayload
+      startInputBlockedPolling()
       if desktop != .active {
         send(ScreenHostMessage.desktopState(desktop).encoded())
         startLockTimer()
@@ -694,6 +721,8 @@ public final class ScreenHostSession {
     latest = nil
     statsTimer?.cancel()
     statsTimer = nil
+    inputBlockedTimer?.cancel()
+    inputBlockedTimer = nil
     cursorTimer?.cancel()
     cursorTimer = nil
     caretTimer?.cancel()
