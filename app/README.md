@@ -80,6 +80,19 @@ With none of these the app shows "Hook is not installed on this computer".
 For UI work without a real Hook, point `SHINPHONY_HOOK_CLI` at a script that
 prints canned JSON for those three commands.
 
+## Hook updates
+
+Status → Hook shows the release in use and, with a Hook that has the `update`
+command: *Automatic updates* (`update --auto on|off --json`), *Check for
+updates* (`update --check --json`: signed metadata only, nothing downloaded)
+and *Update now* (`update --now --json`: verified download and apply, also
+with automatic updates off). An older Hook offers *Update now* through
+`check-update --min-sequence`, which needs automatic updates on.
+
+Success is shown only once the running service reports the new release
+(`status`: `releaseSequence`); a download or an applied binary alone is not
+success. Afterwards the app finds the CLI again (the new `cli.json`).
+
 ## Channels to the runner
 
 The native runner answers two method channels. Every method returns `null`

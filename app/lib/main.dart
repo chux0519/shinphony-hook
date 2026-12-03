@@ -15,6 +15,7 @@ import 'src/hook_model.dart';
 import 'src/login_item.dart';
 import 'src/screen_host.dart';
 import 'src/state_dir.dart';
+import 'src/updates.dart';
 
 /// How often the window's numbers are refreshed from the CLI.
 const refreshEvery = Duration(seconds: 10);
@@ -25,14 +26,28 @@ Future<void> main(List<String> args) async {
 
   final stateDir = resolveStateDir(args, Platform.environment, platformHome(), windows: Platform.isWindows);
 
-  final cli = locateHookCli(
+  String? findCli() => locateHookCli(
       env: Platform.environment,
       stateDir: stateDir,
       windows: Platform.isWindows,
       serviceDefinition: platformServiceDefinition);
+  final cli = findCli();
   final host = await MethodChannelScreenHost.connect();
-  final model = HookModel(cli == null ? null : HookCli(cli, stateDir: stateDir),
-      host: host, login: platformLoginItem(), macos: Platform.isMacOS);
+  final hookCli = cli == null ? null : HookCli(cli, stateDir: stateDir);
+  late final HookModel model;
+  final updates = hookCli == null
+      ? null
+      : Updates(hookCli, onUpdated: () {
+          // The updated Hook names its new binary in cli.json.
+          final path = findCli();
+          if (path != null && path != model.source?.cliPath) {
+            final next = HookCli(path, stateDir: stateDir);
+            model.updates?.cli = next;
+            model.replaceSource(next);
+          }
+        });
+  model = HookModel(hookCli, host: host, login: platformLoginItem(), updates: updates, macos: Platform.isMacOS);
+  if (updates != null) unawaited(updates.load());
   unawaited(model.refresh());
   Timer.periodic(refreshEvery, (_) => model.refresh());
 

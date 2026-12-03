@@ -79,6 +79,16 @@ func main() {
 
 var superviseWorker = supervise
 
+// validatesOwnArgs: commands that take their own flags and check them, so the
+// generic argument-count check in run() leaves them alone.
+func validatesOwnArgs(command string) bool {
+	switch command {
+	case "check-update", "pairings", "update":
+		return true
+	}
+	return false
+}
+
 func run() error {
 	if err := privateUmask(); err != nil {
 		return errors.New("private_creation_policy_failed")
@@ -141,7 +151,7 @@ func run() error {
 	// debug-hc-capture is a read-only developer command: it takes an address and
 	// an optional event status, so it is the only form with two or three
 	// arguments after the command. pairings validates its own (--json --phone P).
-	if len(args) < 1 || (len(args) > 3 && args[0] != "pairings") {
+	if len(args) < 1 || (len(args) > 3 && !validatesOwnArgs(args[0])) {
 		return errors.New("usage: " + commandName + " [flags] init|install-service|uninstall-service|serve|status|doctor|event|sessions|inventory|pairings|version")
 	}
 	if args[0] == "debug-hc-capture" {
@@ -158,7 +168,7 @@ func run() error {
 	if len(args) > 2 || (len(args) == 2 && args[0] != "setup-status" && args[0] != "setup-latest" && args[0] != "attach-event" && args[0] != "attach-recent" && args[0] != "resolve-event") {
 		// check-update (--min-sequence N) and pairings (--retire <hostId>) take
 		// their own arguments and validate them.
-		if !(len(args) > 0 && (args[0] == "check-update" || args[0] == "pairings")) {
+		if !(len(args) > 0 && validatesOwnArgs(args[0])) {
 			return errors.New("usage: " + commandName + " [flags] init|install-service|uninstall-service|serve|status|doctor|event|sessions|inventory|pairings|version")
 		}
 	}
@@ -245,6 +255,10 @@ func run() error {
 			return e
 		}
 		return checkUpdate(*dir, *creds, min)
+	}
+	if args[0] == "update" {
+		// The Hook App's buttons: status, the switch, check and update now.
+		return updateCLI(*dir, *creds, args[1:], os.Stdout)
 	}
 	if args[0] == "configure-updates" {
 		return configureUpdates(*dir, os.Stdin)

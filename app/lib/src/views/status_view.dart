@@ -6,6 +6,7 @@ import '../hook_model.dart';
 import '../login_item.dart';
 import '../models.dart';
 import '../tokens.dart';
+import 'updates_card.dart';
 
 /// …/shinphony-hook-e8d62b92 for a managed binary, else the path itself.
 String shortBinary(String path) {
@@ -105,6 +106,10 @@ class StatusView extends StatelessWidget {
                 ),
               ),
             ]),
+            if (model.updates != null) ...[
+              const Divider(height: Tok.xl),
+              UpdatesCard(updates: model.updates!),
+            ],
           ]),
         ),
         if (model.login != null && model.loginState != LoginItemState.unsupported) ...[
