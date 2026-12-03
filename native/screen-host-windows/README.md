@@ -11,12 +11,51 @@ video processor, Media Foundation hardware encoders, SendInput).
 
 | Path | What |
 | --- | --- |
-| `src/nal.cpp`, `src/video_math.cpp` | Platform-independent: Annex B to length-prefixed NAL units, parameter sets, picture size, percentiles. Unit tested (`tests/`). |
-| `src/d3d.cpp` | The adapter/output of the primary display; a D3D11 device with video support. |
-| `src/capture_dxgi.cpp` | Desktop Duplication: changed pictures, dirty/move rects, pointer position and shape. Attaches to the input desktop first; the secure desktop (lock screen, UAC) reports unavailable. |
-| `src/convert_d3d.cpp` | BGRA to NV12 (BT.709, limited range) with scaling, on the GPU, into a ring of textures. |
-| `src/encoder_mf.cpp` | Asynchronous hardware MFT on the same adapter: HEVC, else H.264; low latency, no B-frames, peak-constrained VBR (1.5x peak), keyframe every 4 s or on request. |
-| `bench/` | `screen_host_bench`: capture -> convert -> encode for N seconds, one JSON line of results. |
+| `src/protocol.cpp` | Engine C framing, strict client message decoding, host message encoding (DesktopState 0x8E included). |
+| `src/session.cpp` | One session, platform-independent, behind interfaces (video pipeline, input sink, transport): Welcome/Stats/VideoFormat, Pong, Settings, Pause/Resume, input only while the desktop is active, DesktopState, refine, Stats/Timing, cursor messages, rate admission. |
+| `src/rate.cpp` | Pacing: max fps, send budget 2 x RTT, bitrate back-off and climb (the macOS host's rules). |
+| `src/ticket.cpp`, `src/ticket_watcher_win.cpp` | Ticket names and JSON, acks, the token gate (single use, 60 s, every nonce remembered); the folder watcher with owner-only ACL checks. |
+| `src/input_map.cpp`, `src/input_win.cpp` | Keysyms to US-position scan codes or Unicode, text runs, virtual-desktop coordinates; the SendInput injector and the clipboard. |
+| `src/server_win.cpp` | 127.0.0.1, first free port of 47310-47319 (exclusive), pre-auth rules, one session on a strand + reader + writer. |
+| `src/pipeline_win.cpp` | A session's capture thread: Desktop Duplication -> video processor -> encoder, cursor (PNG via `src/cursor_win.cpp`), secure desktop polling. |
+| `src/host_win.cpp` | `ScreenHost`: what the Hook App embeds (C++ class and C API), status.json. |
+| `src/d3d.cpp`, `src/capture_dxgi.cpp`, `src/convert_d3d.cpp`, `src/encoder_mf.cpp` | Device, Desktop Duplication, BGRA to NV12 scaling, the asynchronous hardware MFT (HEVC else H.264, low latency, peak-constrained VBR, refine mode). |
+| `src/nal.cpp`, `src/video_math.cpp` | Annex B to length-prefixed NAL units, picture size, changed rows, percentiles. |
+| `bench/` | `screen_host_bench`: capture -> convert -> encode for N seconds, one JSON line. |
+| `tools/` | `screen_host_run` (the host on its own) and `screen_host_probe` (an engine C client for end-to-end checks). |
+| `tests/` | Unit tests (`screen_host_tests`); Windows parts run against temp folders, loopback ports 47380-47399 and capturing sinks. |
+
+## In the Hook App
+
+```cpp
+shs::ScreenHost::Options o;
+o.stateDir = stateDir;                 // the Hook state folder (the CLI owns the path)
+shs::ScreenHost host(o);
+host.Start(savedSwitch);               // the switch is applied before waiting tickets are answered
+host.SetEnabled(on);                   // the user's switch
+```
+
+or the C API (`shs_host_create(stateDir, enabled)`, `shs_host_set_enabled`,
+`shs_host_status`, `shs_host_destroy`). The process should be per-monitor
+DPI aware (v2) so capture, cursor and input use physical pixels, and keep to
+one instance per session: `shinphony-hook screen arm` starts the app through
+the scheduled task `Shinphony Hook App` only when it is not running.
+
+Not supported yet: RegionRequest (the client keeps zooming the whole
+picture) and CaretWatch (no Caret messages). A display mode change keeps the
+session's video size. The first Ping of a session is answered once capture
+and the encoder have started (about 0.1-0.5 s).
+
+## End-to-end check
+
+In the signed-in session start `screen_host_run --state-dir <scratch folder>`
+(for example through a scheduled task), then from anywhere on the machine
+`screen_host_probe --state-dir <same folder> --seconds 5` arms a ticket,
+connects and prints what arrived. With the Hook CLI: put `screen_host_run.exe`
+as `hook-app\shinphony_hook_app.exe` next to the CLI with a
+`shinphony_hook_app.exe.state-dir` file naming the scratch folder, and run
+`shinphony-hook --state-dir <folder> screen arm --json` with a token on
+stdin, then `screen_host_probe --state-dir <folder> --token <token>`.
 
 ## Build (on Windows, Visual Studio 2022 or later with C++ tools, CMake, Ninja)
 
