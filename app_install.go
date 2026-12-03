@@ -171,6 +171,10 @@ func appCLIWith(dir string, sys appSystem, args []string, out io.Writer) error {
 			res["path"], res["known"], res["version"] = path, known, sys.version(path)
 			if known {
 				res["sequence"], res["sha256"] = rec.Sequence, rec.SHA256
+				// The app does not say: the version the CLI installed.
+				if res["version"] == "" {
+					res["version"] = rec.Version
+				}
 			}
 		}
 		var last map[string]any
