@@ -23,6 +23,9 @@ func installService(dir, creds string) error {
 	if err != nil {
 		return err
 	}
+	if err = writeCLIPath(dir, exe); err != nil {
+		return err
+	}
 	path, err := launchPath(dir)
 	if err != nil {
 		return err

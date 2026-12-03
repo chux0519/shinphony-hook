@@ -72,3 +72,11 @@ Rewritten atomically on every change:
 `screenHostAppPath() (string, bool)`, `launchScreenHost() error`,
 `screenConsoleDesktop() string` in `screen_launch_<os>.go`; the process start
 time in `screen_proc_<os>.go`. Linux and other targets report not installed.
+
+## `cli.json`: where the current CLI is
+
+`<state>/cli.json` = `{"v":1,"path":"<absolute path of the current binary>"}`,
+`0600`, rewritten atomically by `install-service`, `apply-update` /
+`ensure-service`, and at service start (only when the service runs the managed
+copy in that state directory). The Hook App reads it to find the CLI;
+`SHINPHONY_HOOK_CLI` overrides it.
