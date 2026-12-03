@@ -75,6 +75,9 @@ class Session {
     InputSink* input = nullptr;
     // The session's desktop changed (for the host's status file).
     std::function<void(DesktopState)> desktopChanged;
+    // The desktop now; polled while the session waits for an active desktop
+    // before its first capture.
+    std::function<DesktopState()> desktopNow;
   };
 
   static constexpr int64_t kRefineDelayMicros = 300'000;
@@ -83,11 +86,14 @@ class Session {
   static constexpr int64_t kStatsIntervalMicros = 1'000'000;
   static constexpr int64_t kHeartbeatMicros = 2'000'000;
   static constexpr int64_t kLockedTimeoutMicros = 600'000'000;
+  static constexpr int64_t kDesktopPollMicros = 250'000;
 
   explicit Session(Ports ports);
 
-  // After the server accepted the Hello (and sent Accepted).
-  void Begin(const proto::Hello& hello, DesktopState desktop, int64_t nowMicros);
+  // After the server accepted the Hello (and sent Accepted). early: messages
+  // that came with the Hello; their Settings apply before the first capture.
+  void Begin(const proto::Hello& hello, DesktopState desktop, int64_t nowMicros,
+             const std::vector<proto::ClientMessage>& early = {});
   void OnMessage(const proto::ClientMessage& message, int64_t nowMicros);
   void OnFrame(const EncodedUnit& unit, int64_t nowMicros);
   // A changed picture was captured; changedShare = changed rows / all rows.
@@ -108,6 +114,7 @@ class Session {
   DesktopState desktop() const { return desktop_; }
 
  private:
+  void BeginVideo(const proto::Hello& hello, DesktopState desktop, int64_t nowMicros);
   void StartVideo(int64_t now);
   // encodedMicros: for a video frame, when it was encoded (encoded->sent).
   void Send(proto::Bytes bytes, int64_t encodedMicros = -1);
@@ -121,6 +128,8 @@ class Session {
   std::atomic<int64_t> inFlight_{0};
 
   bool started_ = false, closed_ = false, paused_ = false;
+  bool videoStarted_ = false;  // capture ran at least once (Welcome sent)
+  int64_t lastDesktopPoll_ = 0;
   int requestW_ = 0, requestH_ = 0;
   int fps_ = 30;
   uint8_t preset_ = 0;

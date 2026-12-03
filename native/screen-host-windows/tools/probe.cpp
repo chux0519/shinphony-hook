@@ -64,6 +64,7 @@ uint64_t U64(const Bytes& b, size_t at) {
 int wmain(int argc, wchar_t** argv) {
   std::wstring stateDir, dumpPath;
   int pingEveryMs = 1000;
+  int maxFps = 0;  // > 0: Settings with this max fps right after Hello
   std::string givenToken;  // armed already (e.g. by `shinphony-hook screen arm`)
   int seconds = 5, maxW = 0, maxH = 0, keyframeAt = -1, pauseAt = -1;
   for (int i = 1; i < argc; ++i) {
@@ -73,6 +74,7 @@ int wmain(int argc, wchar_t** argv) {
     else if (a == L"--dump" && i + 1 < argc) dumpPath = argv[++i];
     else if (a == L"--keyframe-at" && i + 1 < argc) keyframeAt = _wtoi(argv[++i]);
     else if (a == L"--pause-at" && i + 1 < argc) pauseAt = _wtoi(argv[++i]);
+    else if (a == L"--fps" && i + 1 < argc) maxFps = _wtoi(argv[++i]);
     else if (a == L"--token" && i + 1 < argc) {
       const std::wstring t = argv[++i];
       for (wchar_t c : t) givenToken.push_back(static_cast<char>(c & 0x7F));
@@ -123,6 +125,10 @@ int wmain(int argc, wchar_t** argv) {
   auto sendMsg = [&](const Bytes& b) { send(s, reinterpret_cast<const char*>(b.data()), static_cast<int>(b.size()), 0); };
   const auto t0 = std::chrono::steady_clock::now();
   sendMsg(p::EncodeClient(p::Hello{1, token, static_cast<uint16_t>(maxW), static_cast<uint16_t>(maxH)}));
+  if (maxFps > 0) {
+    sendMsg(p::EncodeClient(p::Settings{0, 0, static_cast<uint8_t>(maxFps), static_cast<uint16_t>(maxW),
+                                        static_cast<uint16_t>(maxH)}));
+  }
   DWORD timeout = 200;
   setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof timeout);
 
@@ -135,6 +141,7 @@ int wmain(int argc, wchar_t** argv) {
   double acceptedMs = -1, firstFrameMs = -1;
   std::vector<double> pongMs;
   std::string lastTiming = "null";
+  uint32_t lastTargetBps = 0;
   int lastPingSecond = -1;
   bool keyframeSent = false, paused = false, resumed = false;
   const auto end = t0 + std::chrono::seconds(seconds);
@@ -189,6 +196,9 @@ int wmain(int argc, wchar_t** argv) {
         pongMs.push_back((static_cast<double>(now) - static_cast<double>(U64(pl, 0))) / 1000.0);
       }
       if (type == 0x8E && !pl.empty()) lastDesktop = pl[0];
+      if (type == 0x85 && pl.size() >= 4) {
+        lastTargetBps = (uint32_t{pl[0]} << 24) | (uint32_t{pl[1]} << 16) | (uint32_t{pl[2]} << 8) | pl[3];
+      }
       if (type == 0x8A && pl.size() == 19) {
         auto u32 = [&](size_t i) { return (uint32_t{pl[i]} << 24) | (uint32_t{pl[i + 1]} << 16) | (uint32_t{pl[i + 2]} << 8) | pl[i + 3]; };
         char t[200];
@@ -240,8 +250,8 @@ int wmain(int argc, wchar_t** argv) {
   if (!pongMs.empty()) pongAvg /= pongMs.size();
   std::printf("{\"ok\":true,\"armMs\":%.1f,\"port\":%d,\"acceptedMs\":%.1f,\"firstFrameMs\":%.1f,\"width\":%d,"
               "\"height\":%d,\"codec\":%d,\"frames\":%d,\"keyframes\":%d,\"fps\":%.1f,\"mbps\":%.2f,\"pongMs\":%.2f,"
-              "\"desktopState\":%d,\"bye\":%d,\"pongs\":[%s],\"timing\":%s,\"types\":{%s}}\n",
+              "\"desktopState\":%d,\"bye\":%d,\"targetMbps\":%.2f,\"pongs\":[%s],\"timing\":%s,\"types\":{%s}}\n",
               armMs, port, acceptedMs, firstFrameMs, width, height, codec, frames, keyframes, frames / secs,
-              videoBytes * 8 / secs / 1e6, pongAvg, lastDesktop, byeReason, pongList.c_str(), lastTiming.c_str(), types.c_str());
+              videoBytes * 8 / secs / 1e6, pongAvg, lastDesktop, byeReason, lastTargetBps / 1e6, pongList.c_str(), lastTiming.c_str(), types.c_str());
   return 0;
 }

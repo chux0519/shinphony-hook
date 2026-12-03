@@ -36,6 +36,7 @@ struct Options {
   double mbps = 0;  // 0 = from the size
   bench::AnimateMode animate = bench::AnimateMode::kBox;
   std::string out, dump, trace;
+  bool patternOnly = false;  // only show the test pattern (to load another capturer)
   int rc = eAVEncCommonRateControlMode_PeakConstrainedVBR, lowLatency = 1, qvs = -1, flush = 1, gpuSync = 0, timer1ms = 0, mfLowLatency = 1, realTime = -1;
 };
 
@@ -77,6 +78,8 @@ bool Parse(int argc, char** argv, Options* o) {
       o->flush = std::atoi(next());
     } else if (a == "--qvs") {
       o->qvs = std::atoi(next());
+    } else if (a == "--pattern-only") {
+      o->patternOnly = true;
     } else if (a == "--out") {
       o->out = next();
     } else if (a == "--trace") {
@@ -157,6 +160,14 @@ int main(int argc, char** argv) {
   }
   if (o.timer1ms) timeBeginPeriod(1);
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  if (o.patternOnly) {
+    bench::Animator a;
+    a.Start(o.animate);
+    Sleep(static_cast<DWORD>(o.seconds) * 1000);
+    a.Stop();
+    Emit(o, "{\"ok\":true,\"pattern\":true}");
+    return 0;
+  }
   CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   MFStartup(MF_VERSION, MFSTARTUP_LITE);
 

@@ -18,6 +18,21 @@
 
 namespace shs {
 
+// Per-stage counters of all pipelines in this process (for tools and logs).
+struct PipelineCounters {
+  std::atomic<int64_t> acquired{0};        // AcquireNextFrame returned a frame
+  std::atomic<int64_t> pictures{0};        // ... with a changed picture
+  std::atomic<int64_t> heldBack{0};        // the rate said wait (counted once per held picture)
+  std::atomic<int64_t> encoded{0};         // handed to the encoder
+  std::atomic<int64_t> encoderBusy{0};     // the encoder did not take it in time
+  std::atomic<int64_t> outputs{0};         // access units out of the encoder
+  std::atomic<int64_t> acquireWaitMicros{0};  // time blocked in AcquireNextFrame
+  std::atomic<int64_t> convertMicros{0};   // CopyResource + video processor submit
+  std::atomic<int64_t> encodeWaitMicros{0};  // waiting for the encoder to take input
+  std::atomic<int64_t> encodeMicros{0};    // capture -> encoded (sum over outputs)
+};
+PipelineCounters& GlobalPipelineCounters();
+
 // The current session's desktop: locked when its WTS lock state says so,
 // else secure (UAC or another secure desktop).
 DesktopState NotActiveDesktopState();
@@ -38,6 +53,7 @@ class DxgiPipeline : public VideoPipeline {
 
  private:
   void Loop();
+  bool MakeEncoder();  // at encoderFps_ / bitsPerSecond_
   bool OpenCapture();  // false: not available (secure desktop)
   void Encode(int64_t captureMicros, bool keyframe, bool refine);
   void OnEncoded(const EncodedFrame& f);
@@ -52,6 +68,11 @@ class DxgiPipeline : public VideoPipeline {
   VideoConverter converter_;
   std::unique_ptr<MfEncoder> encoder_;
   Codec codec_ = Codec::kHevc;
+  // The encoder's rate control budgets per frame at its frame rate, so it
+  // runs at the session's max fps; a new max fps makes a new encoder.
+  std::atomic<int> encoderFps_{30};
+  std::atomic<int> wantFps_{30};
+  std::atomic<int64_t> bitsPerSecond_{0};
   bool mfStarted_ = false;
 
   std::mutex geoMu_;

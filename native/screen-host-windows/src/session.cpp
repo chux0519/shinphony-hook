@@ -47,16 +47,34 @@ bool Session::Admit(int64_t captureMicros) {
   return admitted;
 }
 
-void Session::Begin(const proto::Hello& hello, DesktopState desktop, int64_t nowMicros) {
+void Session::Begin(const proto::Hello& hello, DesktopState desktop, int64_t nowMicros,
+                    const std::vector<proto::ClientMessage>& early) {
   requestW_ = hello.maxWidth;
   requestH_ = hello.maxHeight;
+  // Settings that came with the Hello shape the first capture (no restart).
+  for (const auto& m : early) {
+    if (std::holds_alternative<proto::Settings>(m)) OnMessage(m, nowMicros);
+  }
+  BeginVideo(hello, desktop, nowMicros);
+  for (const auto& m : early) {
+    if (!std::holds_alternative<proto::Settings>(m)) OnMessage(m, nowMicros);
+  }
+}
+
+void Session::BeginVideo(const proto::Hello&, DesktopState desktop, int64_t nowMicros) {
   desktop_ = desktop;
   if (desktop_ != DesktopState::kActive) notActiveSince_ = nowMicros;
   lastTimingMicros_ = nowMicros;
   lastStatsMicros_ = nowMicros;
   started_ = true;
+  if (desktop_ != DesktopState::kActive) {
+    // Nothing is captured before the user's desktop is back: DesktopState
+    // now, Welcome once it is active.
+    Send(proto::DesktopState(desktop_));
+    lastDesktopPoll_ = nowMicros;
+    return;
+  }
   StartVideo(nowMicros);
-  if (!closed_ && desktop_ != DesktopState::kActive) Send(proto::DesktopState(desktop_));
 }
 
 void Session::StartVideo(int64_t now) {
@@ -70,6 +88,7 @@ void Session::StartVideo(int64_t now) {
     End(proto::ByeReason::kPermissionMissing, video_.error.empty() ? "screen capture did not start" : video_.error);
     return;
   }
+  videoStarted_ = true;
   needFormat_ = true;
   sentParameterSets_.clear();
   Send(proto::Welcome(static_cast<uint16_t>(video_.width), static_cast<uint16_t>(video_.height), video_.codec));
@@ -78,14 +97,15 @@ void Session::StartVideo(int64_t now) {
 
 void Session::OnMessage(const proto::ClientMessage& message, int64_t now) {
   if (closed_) return;
-  const bool inputAllowed = desktop_ == DesktopState::kActive && !paused_;
+  const bool active = desktop_ == DesktopState::kActive;
+  const bool inputAllowed = active && !paused_;
   std::visit(
       [&](const auto& m) {
         using T = std::decay_t<decltype(m)>;
         if constexpr (std::is_same_v<T, proto::Ping>) {
           Send(proto::Pong(m.clockMicros));
         } else if constexpr (std::is_same_v<T, proto::KeyframeRequest>) {
-          ports_.video->RequestKeyframe();
+          if (active && videoStarted_) ports_.video->RequestKeyframe();
         } else if constexpr (std::is_same_v<T, proto::NetworkReport>) {
           rttMillis_ = m.rttMillis;
           std::lock_guard<std::mutex> lock(rateMu_);
@@ -99,11 +119,11 @@ void Session::OnMessage(const proto::ClientMessage& message, int64_t now) {
             rate_.Configure(m.maxBitsPerSecond, m.maxFps);
             bps = rate_.bitsPerSecond();
           }
-          ports_.video->SetRate(bps, fps_);
+          if (videoStarted_) ports_.video->SetRate(bps, fps_);
           if (m.maxWidth != requestW_ || m.maxHeight != requestH_) {
             requestW_ = m.maxWidth;
             requestH_ = m.maxHeight;
-            if (!paused_) {
+            if (!paused_ && videoStarted_ && active) {
               ports_.video->Stop();
               StartVideo(now);
             }
@@ -111,14 +131,14 @@ void Session::OnMessage(const proto::ClientMessage& message, int64_t now) {
         } else if constexpr (std::is_same_v<T, proto::Pause>) {
           if (!paused_) {
             paused_ = true;
-            ports_.video->Stop();
+            if (videoStarted_) ports_.video->Stop();
             pictureSinceRefine_ = false;
           }
         } else if constexpr (std::is_same_v<T, proto::Resume>) {
           if (paused_) {
             paused_ = false;
             lastTimingMicros_ = now;
-            StartVideo(now);
+            if (active) StartVideo(now);
           }
         } else if constexpr (std::is_same_v<T, proto::Pointer>) {
           if (inputAllowed) ports_.input->Pointer(m.x, m.y, m.buttons);
@@ -129,7 +149,7 @@ void Session::OnMessage(const proto::ClientMessage& message, int64_t now) {
         } else if constexpr (std::is_same_v<T, proto::Text>) {
           if (inputAllowed) ports_.input->Text(m.text);
         } else if constexpr (std::is_same_v<T, proto::Clipboard>) {
-          ports_.input->Clipboard(m.text);
+          if (active) ports_.input->Clipboard(m.text);
         } else {
           // Hello again, RegionRequest and CaretWatch: not supported by this
           // host yet; the client keeps the whole picture and its own caret.
@@ -222,7 +242,12 @@ void Session::OnDesktop(DesktopState state, int64_t now) {
     return;
   }
   Send(proto::DesktopState(state));
-  if (!paused_) ports_.video->RequestKeyframe();
+  if (paused_) return;
+  if (videoStarted_) {
+    ports_.video->RequestKeyframe();
+  } else {
+    StartVideo(now);  // locked at Hello: the first capture starts now
+  }
 }
 
 void Session::SendStatsIfChanged(int64_t now, bool force) {
@@ -249,6 +274,12 @@ void Session::Tick(int64_t now) {
   if (desktop_ != DesktopState::kActive && now - notActiveSince_ > kLockedTimeoutMicros) {
     End(proto::ByeReason::kHostStopped, "locked");
     return;
+  }
+  if (!videoStarted_ && desktop_ != DesktopState::kActive && ports_.desktopNow &&
+      now - lastDesktopPoll_ >= kDesktopPollMicros) {
+    lastDesktopPoll_ = now;
+    OnDesktop(ports_.desktopNow(), now);
+    if (closed_) return;
   }
   if (paused_) return;
   MaybeRefine(now);
@@ -282,7 +313,7 @@ void Session::Close() {
   if (closed_) return;
   closed_ = true;
   if (ports_.input) ports_.input->ReleaseAll();
-  if (ports_.video && video_.ok) ports_.video->Stop();
+  if (ports_.video && videoStarted_ && video_.ok) ports_.video->Stop();
   if (ports_.close) ports_.close();
 }
 
