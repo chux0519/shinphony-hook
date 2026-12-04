@@ -488,4 +488,11 @@ func storeUpdatePolicy(dir string, p updatePolicy, onlyIfMissing bool) error {
 	return os.Rename(f.Name(), path)
 }
 
-func hookVersion() string { return version }
+// hookVersion is what `version` and the status say: the release's tag
+// (hook-v<sequence>), or the dev version for a local build.
+func hookVersion() string {
+	if n := sequence(); n > 0 {
+		return "hook-v" + strconv.FormatInt(n, 10)
+	}
+	return version
+}
