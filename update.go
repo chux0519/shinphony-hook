@@ -496,3 +496,5 @@ func hookVersion() string {
 	}
 	return version
 }
+
+func afterServiceInstall(dir string, err error) error { return err }
