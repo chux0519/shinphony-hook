@@ -75,6 +75,8 @@ func defaultAppSystem(dir string) appSystem {
 	}
 }
 
+func terminateHostProcess(pid int, startedAtMillis int64, wait time.Duration) error { return nil }
+
 // appStagedFolder: the zip holds the runner folder either at its root or in
 // one top folder.
 func appStagedFolder(unpacked string) string {

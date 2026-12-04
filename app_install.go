@@ -331,6 +331,8 @@ func appCLIWith(dir string, sys appSystem, args []string, out io.Writer) error {
 	return fail("app_unhealthy_rolled_back")
 }
 
+func renameRetry(from, to string) error { return os.Rename(from, to) }
+
 const appLastName = "app-last.json"
 
 // writeAppLast records the outcome of the last app install/update for the

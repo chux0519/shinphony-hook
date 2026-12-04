@@ -4,9 +4,11 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAppStagedFolder(t *testing.T) {
@@ -38,5 +40,63 @@ func TestAppExeProductVersion(t *testing.T) {
 	}
 	if v := appExeVersion(privateTemp(t)); v != "" {
 		t.Fatalf("no exe = %q", v)
+	}
+}
+
+// A Hook run over SSH is in another session than the app in the console:
+// taskkill.exe is refused there ("Access denied", even with /F), so the app
+// is ended through a handle, and only once that process has exited does
+// quit return (its exe image no longer pins the folder).
+func TestAppTerminateHostEndsTheProcessAndWaits(t *testing.T) {
+	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "PING.EXE"), "-n", "60", "127.0.0.1")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() { cmd.Wait(); close(exited) }()
+	t.Cleanup(func() { cmd.Process.Kill(); <-exited })
+	started, ok := screenProcessStart(cmd.Process.Pid)
+	if !ok {
+		t.Fatal("no start time")
+	}
+	if err := terminateHostProcess(cmd.Process.Pid, started.Add(-time.Minute).UnixMilli(), 5*time.Second); err == nil {
+		t.Fatal("a process that started at another time (a reused PID) must not be ended")
+	}
+	select {
+	case <-exited:
+		t.Fatal("the other process was ended")
+	case <-time.After(200 * time.Millisecond):
+	}
+	if err := terminateHostProcess(cmd.Process.Pid, started.UnixMilli(), 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := screenProcessStart(cmd.Process.Pid); ok {
+		select {
+		case <-exited:
+		case <-time.After(time.Second):
+			t.Fatal("quit returned before the process exited")
+		}
+	}
+}
+
+// Windows refuses to rename a folder while a file in it is open; the swap
+// retries for a few seconds (the old exe image, a scanner).
+func TestAppRenameRetriesWhileAFileInsideIsOpen(t *testing.T) {
+	root := privateTemp(t)
+	from, to := filepath.Join(root, "app"), filepath.Join(root, "old")
+	os.Mkdir(from, 0700)
+	f, err := os.Create(filepath.Join(from, "held.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.Rename(from, to) == nil {
+		t.Skip("this file system renames folders with open files")
+	}
+	go func() { time.Sleep(500 * time.Millisecond); f.Close() }()
+	if err := renameRetry(from, to); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(to, "held.bin")); err != nil {
+		t.Fatal(err)
 	}
 }
