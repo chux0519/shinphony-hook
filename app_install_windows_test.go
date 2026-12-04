@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -98,5 +99,26 @@ func TestAppRenameRetriesWhileAFileInsideIsOpen(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(to, "held.bin")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The same against a process in another session (the console) than this one
+// (SSH): opt in with SHINPHONY_LIVE_TERMINATE=<pid>:<start, Unix ms> of a
+// throwaway process.
+func TestAppTerminateHostInAnotherSessionLive(t *testing.T) {
+	spec := os.Getenv("SHINPHONY_LIVE_TERMINATE")
+	if spec == "" {
+		t.Skip("set SHINPHONY_LIVE_TERMINATE=<pid>:<start ms> of a throwaway process in another session")
+	}
+	var pid int
+	var started int64
+	if _, err := fmt.Sscanf(spec, "%d:%d", &pid, &started); err != nil {
+		t.Fatal(err)
+	}
+	if err := terminateHostProcess(pid, started, 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := screenProcessStart(pid); ok {
+		t.Fatal("still running")
 	}
 }
