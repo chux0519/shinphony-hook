@@ -10,11 +10,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
 	"unicode/utf16"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -46,10 +47,11 @@ $name = `
 
 const windowsServiceTaskScriptTail = `
 $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-$existing = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+` + windowsTaskSchedulerConnect + `
+$existing = @($root.GetTasks(1)) | Where-Object { $_.Name -eq $name } | Select-Object -First 1
 if ($null -ne $existing) {
-  $actionExe = [string]$existing.Actions[0].Execute
-  $actionArgs = [string]$existing.Actions[0].Arguments
+  $actionExe = [string]$existing.Definition.Actions.Item(1).Path
+  $actionArgs = [string]$existing.Definition.Actions.Item(1).Arguments
   $ours = ($actionExe -eq $exe) -or (($conhost -ne '') -and ($actionExe -eq $conhost) -and $actionArgs.Contains($exe))
   # An older release of this Hook, in this Hook's own folder, is ours too: every
   # update renames the binary, so the task still names the previous one (TF 162:
@@ -67,13 +69,13 @@ if ($null -ne $existing) {
   }
   if (-not $ours) { throw 'shinphony_service_other_binary' }
   if (($actionExe -eq $execute) -and ($actionArgs -eq $arguments)) {
-    try { Start-ScheduledTask -TaskName $name -ErrorAction Stop } catch { throw ('shinphony_service_start_failed: ' + $_.Exception.Message) }
+    try { $existing.Run($null) | Out-Null } catch { throw ('shinphony_service_start_failed: ' + $_.Exception.Message) }
     Write-Output 'shinphony_service_started_existing'
     return
   }
   # Our Hook in an older form (the bare exe opens a console window, TF 161):
   # stop it and register the current action over it.
-  Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+  try { $existing.Stop(0) } catch { }
 }
 # An older release of this Hook may still be running from this folder (started
 # by an earlier task definition or pairing): it holds the service socket, so the
@@ -81,19 +83,40 @@ if ($null -ne $existing) {
 # machine). Stop only release binaries in this folder other than $exe itself;
 # the process running this install is $exe and is never touched.
 $folder = [System.IO.Path]::GetDirectoryName($exe)
-Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
-  $_.ExecutablePath -and
-  [string]::Equals([System.IO.Path]::GetDirectoryName($_.ExecutablePath), $folder, [System.StringComparison]::OrdinalIgnoreCase) -and
-  ([System.IO.Path]::GetFileName($_.ExecutablePath) -match '^shinphony-hook-[0-9a-f]{64}\.exe$') -and
-  -not [string]::Equals($_.ExecutablePath, $exe, [System.StringComparison]::OrdinalIgnoreCase)
-} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-$action = New-ScheduledTaskAction -Execute $execute -Argument $arguments
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
-$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
-try { Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null } catch { throw ('shinphony_service_task_failed: ' + $_.Exception.Message) }
-try { Start-ScheduledTask -TaskName $name -ErrorAction Stop } catch { throw ('shinphony_service_start_failed: ' + $_.Exception.Message) }
+Get-Process -ErrorAction SilentlyContinue | Where-Object {
+  $_.Path -and
+  [string]::Equals([System.IO.Path]::GetDirectoryName($_.Path), $folder, [System.StringComparison]::OrdinalIgnoreCase) -and
+  ([System.IO.Path]::GetFileName($_.Path) -match '^shinphony-hook-[0-9a-f]{64}\.exe$') -and
+  -not [string]::Equals($_.Path, $exe, [System.StringComparison]::OrdinalIgnoreCase)
+} | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
+# The task: at this user's logon, as this user (interactive token, not
+# elevated), restarted 3 times a minute apart, no time limit, one instance.
+$def = $scheduler.NewTask(0)
+$def.Principal.UserId = $user
+$def.Principal.LogonType = 3
+$def.Principal.RunLevel = 0
+$trigger = $def.Triggers.Create(9)
+$trigger.UserId = $user
+$def.Settings.DisallowStartIfOnBatteries = $false
+$def.Settings.StopIfGoingOnBatteries = $false
+$def.Settings.ExecutionTimeLimit = 'PT0S'
+$def.Settings.RestartCount = 3
+$def.Settings.RestartInterval = 'PT1M'
+$def.Settings.MultipleInstances = 2
+$action = $def.Actions.Create(0)
+$action.Path = $execute
+$action.Arguments = $arguments
+try { $task = $root.RegisterTaskDefinition($name, $def, 6, $null, $null, 3) } catch { throw ('shinphony_service_task_failed: ' + $_.Exception.Message) }
+try { $task.Run($null) | Out-Null } catch { throw ('shinphony_service_start_failed: ' + $_.Exception.Message) }
 Write-Output 'shinphony_service_registered'`
+
+// windowsTaskSchedulerConnect opens the task scheduler through its COM API.
+// The ScheduledTasks cmdlets and Get-CimInstance go through CIM, which a
+// standard user is refused over SSH ("Cannot connect to CIM server. Access
+// denied"); Schedule.Service works there.
+const windowsTaskSchedulerConnect = `$scheduler = New-Object -ComObject Schedule.Service
+$scheduler.Connect()
+$root = $scheduler.GetFolder('\')`
 
 // windowsServiceTaskScript is the whole fixed script for one task. $exe is the
 // Hook that identifies the task as ours; $execute/$arguments are the action to
@@ -186,8 +209,9 @@ func installService(dir, creds string) error {
 // current action. It only reads.
 func windowsServiceTaskCurrentScript(name string, action windowsTaskAction) string {
 	return `$name = ` + psLiteral(name) + `; $execute = ` + psLiteral(action.Execute) + `; $arguments = ` + psLiteral(action.Arguments) + `
-$existing = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
-if (($null -ne $existing) -and ([string]$existing.Actions[0].Execute -eq $execute) -and ([string]$existing.Actions[0].Arguments -eq $arguments)) { Write-Output 'shinphony_service_current' }`
+` + windowsTaskSchedulerConnect + `
+$existing = @($root.GetTasks(1)) | Where-Object { $_.Name -eq $name } | Select-Object -First 1
+if (($null -ne $existing) -and ([string]$existing.Definition.Actions.Item(1).Path -eq $execute) -and ([string]$existing.Definition.Actions.Item(1).Arguments -eq $arguments)) { Write-Output 'shinphony_service_current' }`
 }
 
 // refreshService re-registers a running service of this binary whose task still
@@ -204,30 +228,85 @@ func refreshService(dir, creds, exe string) error {
 }
 
 func uninstallService(dir string) error {
-	if err := powershell(windowsServiceUninstallScript(serviceName(dir), filepath.Clean(dir), os.Getpid())); err != nil {
+	if err := powershell(windowsServiceUninstallScript(serviceName(dir))); err != nil {
 		return err
 	}
+	stopServiceProcesses(filepath.Clean(dir), os.Getpid())
 	return awaitStopped(dir)
 }
 
-// windowsServiceUninstallScript stops and removes this account's task, then
-// stops any release supervisor or worker still running from the state folder:
-// once the task's own process has exited, Stop-ScheduledTask no longer reaches
-// the supervisor it started, and that old worker keeps the service socket.
-func windowsServiceUninstallScript(name, folder string, keep int) string {
-	return `$name=` + psLiteral(name) + `; $folder=` + psLiteral(folder) + `; $keep=` + strconv.Itoa(keep) + `
-$task=Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+// windowsServiceUninstallScript stops and removes this account's task.
+func windowsServiceUninstallScript(name string) string {
+	return `$name=` + psLiteral(name) + `
+` + windowsTaskSchedulerConnect + `
+$task = @($root.GetTasks(1)) | Where-Object { $_.Name -eq $name } | Select-Object -First 1
 if ($null -ne $task) {
-  $owner=$task.Principal.UserId; if($owner -notlike 'S-1-*'){$owner=([System.Security.Principal.NTAccount]::new($owner)).Translate([System.Security.Principal.SecurityIdentifier]).Value}
+  $owner=[string]$task.Definition.Principal.UserId; if($owner -notlike 'S-1-*'){$owner=([System.Security.Principal.NTAccount]::new($owner)).Translate([System.Security.Principal.SecurityIdentifier]).Value}
   if($owner -ne [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value){throw 'owner_mismatch'}
-  Stop-ScheduledTask -TaskName $name; Unregister-ScheduledTask -TaskName $name -Confirm:$false
+  try { $task.Stop(0) } catch { }
+  $root.DeleteTask($name, 0)
+}`
 }
-Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
-  ($_.ProcessId -ne $keep) -and $_.ExecutablePath -and
-  [string]::Equals([System.IO.Path]::GetDirectoryName($_.ExecutablePath), $folder, [System.StringComparison]::OrdinalIgnoreCase) -and
-  ([System.IO.Path]::GetFileName($_.ExecutablePath) -match '^(shinphony-hook|agent)-[0-9a-f]{64}\.exe$') -and
-  ([string]$_.CommandLine -match '\s(supervise|serve)\s*$')
-} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`
+
+// serviceProcessName and serviceProcessArgs pick a release supervisor or worker.
+var (
+	serviceProcessName = regexp.MustCompile(`(?i)^(shinphony-hook|agent)-[0-9a-f]{64}\.exe$`)
+	serviceProcessArgs = regexp.MustCompile(`\s(supervise|serve)\s*$`)
+)
+
+// stopServiceProcesses ends every release supervisor or worker still running
+// from the state folder, except keep: once the task's own process has exited,
+// stopping the task no longer reaches the supervisor it started, and that old
+// worker keeps the service socket. It reads processes without CIM (refused over
+// SSH for a standard user): the image path and the command line come from the
+// process itself.
+func stopServiceProcesses(folder string, keep int) {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return
+	}
+	defer windows.CloseHandle(snap)
+	var e windows.ProcessEntry32
+	e.Size = uint32(unsafe.Sizeof(e))
+	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
+		if int(e.ProcessID) == keep || !serviceProcessName.MatchString(windows.UTF16ToString(e.ExeFile[:])) {
+			continue
+		}
+		stopServiceProcess(e.ProcessID, folder)
+	}
+}
+
+func stopServiceProcess(pid uint32, folder string) {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE, false, pid)
+	if err != nil {
+		return
+	}
+	defer windows.CloseHandle(h)
+	var name [windows.MAX_LONG_PATH]uint16
+	size := uint32(len(name))
+	if windows.QueryFullProcessImageName(h, 0, &name[0], &size) != nil ||
+		!strings.EqualFold(filepath.Dir(windows.UTF16ToString(name[:size])), folder) {
+		return
+	}
+	if line, ok := processCommandLine(h); ok && serviceProcessArgs.MatchString(line) {
+		_ = windows.TerminateProcess(h, 1)
+	}
+}
+
+// processCommandLine reads a process's command line (Windows 8.1 and later).
+func processCommandLine(h windows.Handle) (string, bool) {
+	buf := make([]byte, 4096)
+	for {
+		var n uint32
+		err := windows.NtQueryInformationProcess(h, windows.ProcessCommandLineInformation, unsafe.Pointer(&buf[0]), uint32(len(buf)), &n)
+		if err == nil {
+			return (*windows.NTUnicodeString)(unsafe.Pointer(&buf[0])).String(), true
+		}
+		if n <= uint32(len(buf)) || n > 1<<20 {
+			return "", false
+		}
+		buf = make([]byte, n)
+	}
 }
 
 // The background task runs as the user (never elevated), so the supervisor can
