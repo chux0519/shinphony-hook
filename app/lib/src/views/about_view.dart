@@ -27,7 +27,7 @@ class AboutView extends StatelessWidget {
             child: Column(children: [
               _row('App', 'Shinphony Hook $appVersion'),
               _row('Hook CLI', model.source?.cliPath ?? 'Not found'),
-              _row('Source', 'github.com/chux0519/shinphony-hook'),
+              _row('Source', 'github.com/potafree/shinphony-hook'),
               _row('License', 'Apache-2.0'),
             ]),
           ),

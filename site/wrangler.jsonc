@@ -24,6 +24,6 @@
   "vars": {
     "METADATA_BASE": "https://downloads.potafree.net/agent/stable/metadata",
     "DOWNLOAD_BASE": "https://downloads.potafree.net",
-    "SOURCE_URL": "https://github.com/chux0519/shinphony-hook"
+    "SOURCE_URL": "https://github.com/potafree/shinphony-hook"
   }
 }
