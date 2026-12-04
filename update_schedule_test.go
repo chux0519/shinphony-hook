@@ -122,12 +122,14 @@ func updateSchedulerFixture(t *testing.T, enabled bool, state *updateState, star
 	}
 	clock := &fakeUpdateClock{now: start, limit: waits}
 	calls := &[]helperCall{}
+	trace := newMemoryTrace()
+	trace.now = func() time.Time { return clock.now }
 	u := &updateScheduler{
 		dir:   dir,
 		now:   func() time.Time { return clock.now },
 		wait:  clock.wait,
 		host:  func() string { return "h-schedule" },
-		trace: newMemoryTrace(),
+		trace: trace,
 	}
 	u.helper = func(ctx context.Context) ([]byte, []byte, error) {
 		*calls = append(*calls, helperCall{clock.now, ""})
