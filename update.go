@@ -487,3 +487,5 @@ func storeUpdatePolicy(dir string, p updatePolicy, onlyIfMissing bool) error {
 	}
 	return os.Rename(f.Name(), path)
 }
+
+func hookVersion() string { return version }
