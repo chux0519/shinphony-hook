@@ -293,14 +293,14 @@ func appCLIWith(dir string, sys appSystem, args []string, out io.Writer) error {
 	if installed {
 		_ = sys.quit(dest)
 		os.RemoveAll(old)
-		if err = os.Rename(dest, old); err != nil {
+		if err = renameRetry(dest, old); err != nil {
 			sys.start(dir)
 			return fail("app_swap_failed")
 		}
 	}
-	if err = os.Rename(app, dest); err != nil {
+	if err = renameRetry(app, dest); err != nil {
 		if installed {
-			os.Rename(old, dest)
+			renameRetry(old, dest)
 			sys.start(dir)
 		}
 		return fail("app_swap_failed")
@@ -325,10 +325,22 @@ func appCLIWith(dir string, sys appSystem, args []string, out io.Writer) error {
 		return fail("app_unhealthy")
 	}
 	// The record still describes the previous app.
-	if os.Rename(old, dest) == nil {
+	if renameRetry(old, dest) == nil {
 		_ = sys.start(dir)
 	}
 	return fail("app_unhealthy_rolled_back")
+}
+
+// renameRetry renames, retrying for a few seconds: Windows refuses to rename
+// a folder while a file inside is open (the exe image just after its process
+// exited, a virus scanner reading the new files).
+func renameRetry(from, to string) error {
+	err := os.Rename(from, to)
+	for i := 0; err != nil && runtime.GOOS == "windows" && i < 50; i++ {
+		time.Sleep(100 * time.Millisecond)
+		err = os.Rename(from, to)
+	}
+	return err
 }
 
 const appLastName = "app-last.json"
