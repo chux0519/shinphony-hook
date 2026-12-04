@@ -1,5 +1,7 @@
 #include "screen_host/session.h"
 
+#include "screen_host/input_map.h"
+
 #include <algorithm>
 #include <type_traits>
 
@@ -140,6 +142,7 @@ void Session::OnMessage(const proto::ClientMessage& message, int64_t now) {
         } else if constexpr (std::is_same_v<T, proto::Pause>) {
           if (!paused_) {
             paused_ = true;
+            DropInput();
             if (videoStarted_) ports_.video->Stop();
             pictureSinceRefine_ = false;
           }
@@ -150,13 +153,13 @@ void Session::OnMessage(const proto::ClientMessage& message, int64_t now) {
             if (active) StartVideo(now);
           }
         } else if constexpr (std::is_same_v<T, proto::Pointer>) {
-          if (inputAllowed) ports_.input->Pointer(m.x, m.y, m.buttons);
+          if (inputAllowed) QueueInput(m, now);
         } else if constexpr (std::is_same_v<T, proto::Scroll>) {
-          if (inputAllowed) ports_.input->Scroll(m.x, m.y, m.dx, m.dy);
+          if (inputAllowed) QueueInput(m, now);
         } else if constexpr (std::is_same_v<T, proto::Key>) {
-          if (inputAllowed) ports_.input->Key(m.keysym, m.down);
+          if (inputAllowed) QueueInput(m, now);
         } else if constexpr (std::is_same_v<T, proto::Text>) {
-          if (inputAllowed) ports_.input->Text(m.text);
+          if (inputAllowed) QueueInput(m, now);
         } else if constexpr (std::is_same_v<T, proto::Clipboard>) {
           if (active) ports_.input->Clipboard(m.text);
         } else {
@@ -165,6 +168,48 @@ void Session::OnMessage(const proto::ClientMessage& message, int64_t now) {
         }
       },
       message);
+}
+
+void Session::QueueInput(proto::ClientMessage m, int64_t now) {
+  if (const auto* text = std::get_if<proto::Text>(&m)) {
+    for (std::string& c : TextCharacters(text->text)) {
+      if (pendingText_ >= kMaxPendingText) break;
+      pendingInput_.push_back(proto::Text{std::move(c)});
+      ++pendingText_;
+    }
+  } else {
+    pendingInput_.push_back(std::move(m));
+  }
+  PumpInput(now);
+}
+
+void Session::PumpInput(int64_t now) {
+  while (!closed_ && !pendingInput_.empty()) {
+    const proto::ClientMessage& m = pendingInput_.front();
+    if (const auto* text = std::get_if<proto::Text>(&m)) {
+      if (now - lastTextMicros_ < kTextGapMicros) return;
+      lastTextMicros_ = now;
+      --pendingText_;
+      ports_.input->Text(text->text);
+    } else if (const auto* ptr = std::get_if<proto::Pointer>(&m)) {
+      ports_.input->Pointer(ptr->x, ptr->y, ptr->buttons);
+    } else if (const auto* sc = std::get_if<proto::Scroll>(&m)) {
+      ports_.input->Scroll(sc->x, sc->y, sc->dx, sc->dy);
+    } else if (const auto* k = std::get_if<proto::Key>(&m)) {
+      ports_.input->Key(k->keysym, k->down);
+    }
+    pendingInput_.pop_front();
+  }
+}
+
+int64_t Session::InputDueMicros() const {
+  if (pendingInput_.empty()) return -1;
+  return std::holds_alternative<proto::Text>(pendingInput_.front()) ? lastTextMicros_ + kTextGapMicros : 0;
+}
+
+void Session::DropInput() {
+  pendingInput_.clear();
+  pendingText_ = 0;
 }
 
 void Session::OnFrame(const EncodedUnit& unit, int64_t now) {
@@ -245,6 +290,7 @@ void Session::OnDesktop(DesktopState state, int64_t now) {
   if (state != DesktopState::kActive) {
     if (before == DesktopState::kActive) {
       notActiveSince_ = now;
+      DropInput();
       ports_.input->ReleaseAll();
     }
     Send(proto::DesktopState(state));
@@ -297,6 +343,7 @@ void Session::Tick(int64_t now) {
     if (closed_) return;
   }
   if (paused_) return;
+  PumpInput(now);
   MaybeRefine(now);
   if (now - lastStatsMicros_ >= kStatsIntervalMicros) SendStatsIfChanged(now, false);
   const bool framesWentOut = framesSent_ != framesAtLastTiming_;
@@ -327,6 +374,7 @@ void Session::End(proto::ByeReason reason, const std::string& detail) {
 void Session::Close() {
   if (closed_) return;
   closed_ = true;
+  DropInput();
   if (ports_.input) ports_.input->ReleaseAll();
   if (ports_.video && videoStarted_ && video_.ok) ports_.video->Stop();
   if (ports_.close) ports_.close();
