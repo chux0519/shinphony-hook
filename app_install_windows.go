@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 	"unsafe"
@@ -57,17 +56,7 @@ func defaultAppSystem(dir string) appSystem {
 			if !known || !running {
 				return nil
 			}
-			pid := strconv.Itoa(s.PID)
-			// Without /F taskkill asks the window to close (WM_CLOSE).
-			screenLaunchRun("taskkill.exe", "/PID", pid)
-			for i := 0; i < 20; i++ {
-				if _, _, running = defaultScreenEnv(resolveStateDir(dir)).readHost(); !running {
-					return nil
-				}
-				time.Sleep(500 * time.Millisecond)
-			}
-			_, err := screenLaunchRun("taskkill.exe", "/F", "/PID", pid)
-			return err
+			return terminateHostProcess(s.PID, s.StartedAt, 10*time.Second)
 		},
 		start:   launchScreenHost,
 		health:  func(since time.Time) bool { return appHealthy(dir, since) },
@@ -75,7 +64,40 @@ func defaultAppSystem(dir string) appSystem {
 	}
 }
 
-func terminateHostProcess(pid int, startedAtMillis int64, wait time.Duration) error { return nil }
+// terminateHostProcess ends the Hook App by a handle and waits until it has
+// exited. taskkill.exe cannot be used: from an SSH session (another session
+// than the app's console session) it is refused with "Access denied", even
+// with /F, while TerminateProcess on a handle of the same user's process is
+// allowed. The handle's creation time must match the status file's start, so
+// a reused PID is never ended.
+func terminateHostProcess(pid int, startedAtMillis int64, wait time.Duration) error {
+	if pid <= 0 {
+		return errors.New("no process")
+	}
+	h, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(h)
+	var created, exited, kernel, user windows.Filetime
+	if err = windows.GetProcessTimes(h, &created, &exited, &kernel, &user); err != nil {
+		return err
+	}
+	if d := time.Unix(0, created.Nanoseconds()).Sub(time.UnixMilli(startedAtMillis)); d > screenStartSlack || d < -screenStartSlack {
+		return errors.New("another process has this pid")
+	}
+	if err = windows.TerminateProcess(h, 1); err != nil {
+		return err
+	}
+	ev, err := windows.WaitForSingleObject(h, uint32(wait.Milliseconds()))
+	if err != nil {
+		return err
+	}
+	if ev != windows.WAIT_OBJECT_0 {
+		return errors.New("the app did not exit")
+	}
+	return nil
+}
 
 // appStagedFolder: the zip holds the runner folder either at its root or in
 // one top folder.
