@@ -167,6 +167,19 @@ std::vector<TextPiece> SplitText(std::string_view utf8) {
   return out;
 }
 
+std::vector<std::string> TextCharacters(std::string_view utf8) {
+  std::vector<std::string> out;
+  for (size_t i = 0; i < utf8.size();) {
+    const auto c = static_cast<uint8_t>(utf8[i]);
+    size_t len = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 1;
+    if (i + len > utf8.size()) len = 1;
+    if (c == '\r' && i + 1 < utf8.size() && utf8[i + 1] == '\n') len = 2;
+    out.emplace_back(utf8.substr(i, len));
+    i += len;
+  }
+  return out;
+}
+
 AbsolutePoint PointerToAbsolute(int x, int y, int videoW, int videoH, const DisplayGeometry& g) {
   const auto scale = [](int v, int videoSize, int displaySize) {
     v = std::clamp(v, 0, std::max(0, videoSize - 1));

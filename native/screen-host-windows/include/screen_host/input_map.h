@@ -30,6 +30,9 @@ struct TextPiece {
 };
 std::vector<TextPiece> SplitText(std::string_view utf8);
 
+// Committed text one character at a time (UTF-8 each; "\r\n" stays one).
+std::vector<std::string> TextCharacters(std::string_view utf8);
+
 struct DisplayGeometry {
   int left = 0, top = 0, width = 0, height = 0;                      // the captured display
   int virtualLeft = 0, virtualTop = 0, virtualWidth = 0, virtualHeight = 0;  // the virtual desktop

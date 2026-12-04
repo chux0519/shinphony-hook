@@ -135,14 +135,21 @@ class SessionRunner : public std::enable_shared_from_this<SessionRunner> {
     auto nextTick = std::chrono::steady_clock::now();
     for (;;) {
       std::vector<std::function<void()>> batch;
+      auto wake = nextTick;
+      const int64_t due = session_->InputDueMicros();
+      if (due >= 0) {
+        const auto wait = std::chrono::microseconds(std::max<int64_t>(0, due - NowMicros()));
+        wake = std::min(wake, std::chrono::steady_clock::now() + wait);
+      }
       {
         std::unique_lock<std::mutex> lock(taskMu_);
-        taskCv_.wait_until(lock, nextTick, [&] { return !tasks_.empty(); });
+        taskCv_.wait_until(lock, wake, [&] { return !tasks_.empty(); });
         batch.swap(tasks_);
       }
       for (auto& t : batch) {
         if (!session_->closed()) t();
       }
+      if (!session_->closed()) session_->PumpInput(NowMicros());
       if (std::chrono::steady_clock::now() >= nextTick) {
         if (!session_->closed()) session_->Tick(NowMicros());
         nextTick = std::chrono::steady_clock::now() + std::chrono::milliseconds(16);

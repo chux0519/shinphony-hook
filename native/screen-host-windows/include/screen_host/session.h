@@ -96,6 +96,12 @@ class Session {
   static constexpr int64_t kHeartbeatMicros = 2'000'000;
   static constexpr int64_t kLockedTimeoutMicros = 600'000'000;
   static constexpr int64_t kDesktopPollMicros = 250'000;
+  // Text is typed one character per SendInput, this far apart: an app that
+  // falls behind a burst of VK_PACKET events reads later characters as the
+  // last one. Input after the text waits behind it, in order. At most
+  // kMaxPendingText characters wait; the rest of a longer Text is dropped.
+  static constexpr int64_t kTextGapMicros = 8'000;
+  static constexpr size_t kMaxPendingText = 4096;
 
   explicit Session(Ports ports);
 
@@ -113,6 +119,10 @@ class Session {
   // The pipeline's check of the foreground window: InputBlocked on change.
   void OnInputBlocked(bool blocked);
   void Tick(int64_t nowMicros);
+  // Hands waiting input to the sink once its time has come.
+  void PumpInput(int64_t nowMicros);
+  // When the next waiting input is due, or -1 when nothing waits.
+  int64_t InputDueMicros() const;
   void Close();
 
   // Pipeline thread: whether a picture captured now should be encoded.
@@ -171,6 +181,14 @@ class Session {
   int rttMillis_ = 0;
 
   bool inputBlocked_ = false;
+
+  // Input waiting behind typed text: Pointer, Scroll, Key, and Text of one
+  // character each.
+  void QueueInput(proto::ClientMessage m, int64_t now);
+  void DropInput();
+  std::deque<proto::ClientMessage> pendingInput_;
+  size_t pendingText_ = 0;
+  int64_t lastTextMicros_ = INT64_MIN / 2;
 
   // Cursor.
   int cursorX_ = -1, cursorY_ = -1;
