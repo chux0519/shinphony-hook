@@ -48,13 +48,14 @@ func TestWindowsServiceTaskScriptIsFixedAndQuoted(t *testing.T) {
 		// An existing task is only reused when it runs our Hook, in either form.
 		`$ours = ($actionExe -eq $exe) -or (($conhost -ne '') -and ($actionExe -eq $conhost) -and $actionArgs.Contains($exe))`,
 		`if (-not $ours) { throw 'shinphony_service_other_binary' }`,
-		`try { Start-ScheduledTask -TaskName $name -ErrorAction Stop } catch { throw ('shinphony_service_start_failed: ' + $_.Exception.Message) }`,
+		`try { $existing.Run($null) | Out-Null } catch { throw ('shinphony_service_start_failed: ' + $_.Exception.Message) }`,
+		`try { $task.Run($null) | Out-Null } catch { throw ('shinphony_service_start_failed: ' + $_.Exception.Message) }`,
 		// Registration names itself too: Windows may refuse it without elevation.
-		`try { Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null } catch { throw ('shinphony_service_task_failed: ' + $_.Exception.Message) }`,
+		`try { $task = $root.RegisterTaskDefinition($name, $def, 6, $null, $null, 3) } catch { throw ('shinphony_service_task_failed: ' + $_.Exception.Message) }`,
 		// The action is the one we built, not the bare exe.
-		`$action = New-ScheduledTaskAction -Execute $execute -Argument $arguments`,
+		"$action.Path = $execute\n$action.Arguments = $arguments",
 		// The task runs as the user who paired, interactively, without elevation.
-		`New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited`,
+		"$def.Principal.UserId = $user\n$def.Principal.LogonType = 3\n$def.Principal.RunLevel = 0",
 		`Write-Output 'shinphony_service_registered'`,
 		`Write-Output 'shinphony_service_started_existing'`,
 	} {
@@ -82,8 +83,8 @@ func TestWindowsServiceTaskScriptReRegistersTheBareExeForm(t *testing.T) {
 		`if (($actionExe -eq $execute) -and ($actionArgs -eq $arguments)) {`,
 		// Anything else that runs our Hook (the bare exe of a task registered
 		// before TF 161, or a stale argument list) is re-registered below.
-		`$actionExe = [string]$existing.Actions[0].Execute`,
-		`$actionArgs = [string]$existing.Actions[0].Arguments`,
+		`$actionExe = [string]$existing.Definition.Actions.Item(1).Path`,
+		`$actionArgs = [string]$existing.Definition.Actions.Item(1).Arguments`,
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("script is missing %q:\n%s", want, script)
@@ -97,7 +98,7 @@ func TestWindowsServiceTaskScriptReRegistersTheBareExeForm(t *testing.T) {
 	if identity < 0 || started < identity || registered < started {
 		t.Fatalf("the script must start an identical task first and register otherwise:\n%s", script)
 	}
-	if strings.Count(script, "Register-ScheduledTask") != 1 {
+	if strings.Count(script, "RegisterTaskDefinition") != 1 {
 		t.Fatalf("registration must happen in exactly one place:\n%s", script)
 	}
 }
@@ -118,7 +119,7 @@ func TestWindowsServiceTaskScriptWithoutHeadlessRunsTheBareExe(t *testing.T) {
 	if !strings.Contains(script, `$conhost = ''`) {
 		t.Fatalf("fallback must not name conhost as a way to run our Hook:\n%s", script)
 	}
-	if strings.Contains(script, "--headless") {
+	if !strings.Contains(script, `$arguments = '--state-dir C:\Users\you\.shinphony-agent supervise'`) {
 		t.Fatalf("fallback must not use --headless:\n%s", script)
 	}
 }
@@ -157,14 +158,14 @@ func TestWindowsServiceTaskCurrentScriptOnlyReads(t *testing.T) {
 		`$name = 'net.potafree.shinphony.agent.0123456789ab'`,
 		`$execute = 'C:\Windows\System32\conhost.exe'`,
 		`$arguments = '--headless "C:\Users\you\.shinphony-agent\shinphony-hook-abc.exe" --state-dir C:\Users\you\.shinphony-agent supervise'`,
-		`([string]$existing.Actions[0].Execute -eq $execute) -and ([string]$existing.Actions[0].Arguments -eq $arguments)`,
+		`([string]$existing.Definition.Actions.Item(1).Path -eq $execute) -and ([string]$existing.Definition.Actions.Item(1).Arguments -eq $arguments)`,
 		`Write-Output 'shinphony_service_current'`,
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("script is missing %q:\n%s", want, script)
 		}
 	}
-	for _, never := range []string{"Register-ScheduledTask", "Start-ScheduledTask", "Stop-ScheduledTask", "Unregister-ScheduledTask"} {
+	for _, never := range []string{"RegisterTaskDefinition", ".Run(", ".Stop(", "DeleteTask"} {
 		if strings.Contains(script, never) {
 			t.Fatalf("the check must only read, found %q:\n%s", never, script)
 		}

@@ -23,7 +23,7 @@ func serviceScriptsForTest(t *testing.T, name string, action windowsTaskAction) 
 	return map[string]string{
 		"install":   windowsServiceTaskScript(name, action),
 		"current":   windowsServiceTaskCurrentScript(name, action),
-		"uninstall": windowsServiceUninstallScript(name, `C:\Users\you\.shinphony-agent`, 4242),
+		"uninstall": windowsServiceUninstallScript(name),
 	}
 }
 
@@ -81,7 +81,7 @@ func TestWindowsServiceTaskScriptsLiveLifecycle(t *testing.T) {
 	if out, err := powershellReported(windowsServiceTaskScript(name, other)); err == nil || !strings.Contains(out, "shinphony_service_other_binary") {
 		t.Fatalf("a task of another binary is refused: %v %s", err, out)
 	}
-	run(windowsServiceUninstallScript(name, t.TempDir(), os.Getpid()))
+	run(windowsServiceUninstallScript(name))
 	if exec.Command(schtasks, "/query", "/tn", name).Run() == nil {
 		t.Fatal("uninstall left the task")
 	}
