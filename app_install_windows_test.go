@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestAppStagedFolder(t *testing.T) {
@@ -118,7 +120,13 @@ func TestAppTerminateHostInAnotherSessionLive(t *testing.T) {
 	if err := terminateHostProcess(pid, started, 5*time.Second); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := screenProcessStart(pid); ok {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return
+	}
+	defer windows.CloseHandle(h)
+	var code uint32
+	if windows.GetExitCodeProcess(h, &code) != nil || code == 259 {
 		t.Fatal("still running")
 	}
 }
