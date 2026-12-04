@@ -63,6 +63,12 @@ func TestWindowsServiceTaskScriptsLiveLifecycle(t *testing.T) {
 		}
 		return out
 	}
+	// No task yet: the check and the removal succeed and find nothing (a
+	// failed check would leave a stale task alone).
+	if out := run(windowsServiceTaskCurrentScript(name, action)); strings.Contains(out, "shinphony_service_current") {
+		t.Fatalf("no task is not current: %s", out)
+	}
+	run(windowsServiceUninstallScript(name))
 	if out := run(windowsServiceTaskScript(name, action)); !strings.Contains(out, "shinphony_service_registered") {
 		t.Fatalf("first install: %s", out)
 	}

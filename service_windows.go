@@ -48,8 +48,7 @@ $name = `
 const windowsServiceTaskScriptTail = `
 $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 ` + windowsTaskSchedulerConnect + `
-$existing = $null
-try { $existing = $root.GetTask($name) } catch { }
+$existing = @($root.GetTasks(1)) | Where-Object { $_.Name -eq $name } | Select-Object -First 1
 if ($null -ne $existing) {
   $actionExe = [string]$existing.Definition.Actions.Item(1).Path
   $actionArgs = [string]$existing.Definition.Actions.Item(1).Arguments
@@ -211,8 +210,7 @@ func installService(dir, creds string) error {
 func windowsServiceTaskCurrentScript(name string, action windowsTaskAction) string {
 	return `$name = ` + psLiteral(name) + `; $execute = ` + psLiteral(action.Execute) + `; $arguments = ` + psLiteral(action.Arguments) + `
 ` + windowsTaskSchedulerConnect + `
-$existing = $null
-try { $existing = $root.GetTask($name) } catch { }
+$existing = @($root.GetTasks(1)) | Where-Object { $_.Name -eq $name } | Select-Object -First 1
 if (($null -ne $existing) -and ([string]$existing.Definition.Actions.Item(1).Path -eq $execute) -and ([string]$existing.Definition.Actions.Item(1).Arguments -eq $arguments)) { Write-Output 'shinphony_service_current' }`
 }
 
@@ -241,8 +239,7 @@ func uninstallService(dir string) error {
 func windowsServiceUninstallScript(name string) string {
 	return `$name=` + psLiteral(name) + `
 ` + windowsTaskSchedulerConnect + `
-$task = $null
-try { $task = $root.GetTask($name) } catch { }
+$task = @($root.GetTasks(1)) | Where-Object { $_.Name -eq $name } | Select-Object -First 1
 if ($null -ne $task) {
   $owner=[string]$task.Definition.Principal.UserId; if($owner -notlike 'S-1-*'){$owner=([System.Security.Principal.NTAccount]::new($owner)).Translate([System.Security.Principal.SecurityIdentifier]).Value}
   if($owner -ne [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value){throw 'owner_mismatch'}
