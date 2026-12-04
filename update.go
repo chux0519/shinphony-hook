@@ -497,4 +497,21 @@ func hookVersion() string {
 	return version
 }
 
-func afterServiceInstall(dir string, err error) error { return err }
+// afterServiceInstall runs after install-service or ensure-service. Once this
+// release's service is installed, a failure recorded for this or an older
+// release is over (the phone installed the release itself, e.g. after the
+// self-update could not restart the service): the state says healthy at this
+// sequence, keeping the next check. A failure of a newer release, a dev build
+// and a failed install leave the state as it is.
+func afterServiceInstall(dir string, err error) error {
+	if err != nil || sequence() <= 0 {
+		return err
+	}
+	ud := filepath.Join(dir, "updates")
+	var s updateState
+	if readPrivateJSON(filepath.Join(ud, "state.json"), &s) != nil || s.State != "failed" || s.Sequence > sequence() {
+		return nil
+	}
+	_ = saveUpdateState(ud, updateState{State: "healthy", Sequence: sequence(), NextCheck: s.NextCheck})
+	return nil
+}

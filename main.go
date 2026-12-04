@@ -294,10 +294,10 @@ func run() error {
 		return nil
 	}
 	if args[0] == "install-service" {
-		return installService(*dir, *creds)
+		return afterServiceInstall(*dir, installService(*dir, *creds))
 	}
 	if args[0] == "ensure-service" {
-		return ensureService(*dir, *creds)
+		return afterServiceInstall(*dir, ensureService(*dir, *creds))
 	}
 	if args[0] == "apply-update" {
 		return ensureServiceMode(*dir, *creds, true)
