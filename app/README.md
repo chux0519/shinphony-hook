@@ -48,6 +48,18 @@ On Windows one app runs per session (named mutex
 `Local\net.potafree.shinphony.hook`): a second launch brings the running
 app's window forward, or exits quietly when it has `--background`.
 
+### Host renders
+
+```sh
+HOOK_HOST_RENDER_OUT=build/host-render flutter test test/host_render_test.dart
+```
+
+renders the Remote screen view from fixture data (no Hook, no state directory)
+to PNG files at the window size, 2x: ready, missing grants, switched off and
+Windows. On macOS the text uses the system face; elsewhere the test font.
+`build/` is not in git. Without the variable the test renders to a temporary
+directory and only checks the files.
+
 ### Local macOS package
 
 ```sh
