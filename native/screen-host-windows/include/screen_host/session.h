@@ -96,6 +96,8 @@ class Session {
   static constexpr int64_t kHeartbeatMicros = 2'000'000;
   static constexpr int64_t kLockedTimeoutMicros = 600'000'000;
   static constexpr int64_t kDesktopPollMicros = 250'000;
+  static constexpr int64_t kTextGapMicros = 8'000;
+  static constexpr size_t kMaxPendingText = 4096;
 
   explicit Session(Ports ports);
 
@@ -113,6 +115,8 @@ class Session {
   // The pipeline's check of the foreground window: InputBlocked on change.
   void OnInputBlocked(bool blocked);
   void Tick(int64_t nowMicros);
+  void PumpInput(int64_t) {}
+  int64_t InputDueMicros() const { return -1; }
   void Close();
 
   // Pipeline thread: whether a picture captured now should be encoded.

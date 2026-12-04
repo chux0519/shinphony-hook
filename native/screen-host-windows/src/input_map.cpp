@@ -167,6 +167,10 @@ std::vector<TextPiece> SplitText(std::string_view utf8) {
   return out;
 }
 
+std::vector<std::string> TextCharacters(std::string_view utf8) {
+  return {std::string(utf8)};
+}
+
 AbsolutePoint PointerToAbsolute(int x, int y, int videoW, int videoH, const DisplayGeometry& g) {
   const auto scale = [](int v, int videoSize, int displaySize) {
     v = std::clamp(v, 0, std::max(0, videoSize - 1));

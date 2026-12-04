@@ -85,6 +85,13 @@ TEST(InputSplitText) {
   CHECK(shs::SplitText(std::string(45, 'z')).size() == 3);
 }
 
+TEST(InputTextCharacters) {
+  CHECK((shs::TextCharacters("h\xC3\xA9\xF0\x9F\x91\x8B\r\nx\n\r") ==
+         std::vector<std::string>{"h", "\xC3\xA9", "\xF0\x9F\x91\x8B", "\r\n", "x", "\n", "\r"}));
+  CHECK(shs::TextCharacters("").empty());
+  CHECK(shs::TextCharacters("hello from my phone").size() == 19);
+}
+
 TEST(InputPointerToAbsolute) {
   // A 2560x1440 primary display at (0,0) inside a 4480x1440 virtual desktop
   // that starts at x = -1920; video 1920x1080.

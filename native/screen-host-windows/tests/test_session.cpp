@@ -185,9 +185,9 @@ TEST(SessionInputForwardedOnlyWhileActive) {
   r.session.OnMessage(p::Pointer{10, 20, 1}, 1);
   r.session.OnMessage(p::Scroll{1, 2, 0, -3}, 2);
   r.session.OnMessage(p::Key{0x61, true}, 3);
-  r.session.OnMessage(p::Text{"hi"}, 4);
+  r.session.OnMessage(p::Text{"h"}, 4);
   r.session.OnMessage(p::Clipboard{"c"}, 5);
-  CHECK((r.input.calls == std::vector<std::string>{"pointer 10,20 1", "scroll 0,-3", "key 97 down", "text hi",
+  CHECK((r.input.calls == std::vector<std::string>{"pointer 10,20 1", "scroll 0,-3", "key 97 down", "text h",
                                                    "clipboard c"}));
   r.input.calls.clear();
   r.session.OnDesktop(shs::DesktopState::kSecure, 6);
@@ -198,6 +198,96 @@ TEST(SessionInputForwardedOnlyWhileActive) {
   r.session.OnMessage(p::Text{"x"}, 9);
   r.session.OnMessage(p::Clipboard{"y"}, 10);
   CHECK(r.input.calls.empty());
+}
+
+std::string Typed(const std::vector<std::string>& calls) {
+  std::string t;
+  for (const std::string& c : calls) {
+    if (c.rfind("text ", 0) == 0) t += c.substr(5);
+  }
+  return t;
+}
+
+TEST(SessionTextBurstTypesOneCharacterPerGap) {
+  // A burst typed at once outran the app reading VK_PACKET characters: every
+  // character after the first few came out as the last one.
+  Rig r;
+  r.session.Begin(Hello(), shs::DesktopState::kActive, 0);
+  constexpr int64_t gap = shs::Session::kTextGapMicros;
+  r.session.OnMessage(p::Text{"hello from my phone"}, 1'000);
+  CHECK(r.input.calls == std::vector<std::string>{"text h"});
+  CHECK(r.session.InputDueMicros() == 1'000 + gap);
+  r.session.PumpInput(1'000 + gap - 1);
+  CHECK(r.input.calls.size() == 1);
+  int64_t t = 1'000;
+  for (int i = 0; i < 18; ++i) {
+    t += gap;
+    r.session.PumpInput(t);
+    r.session.PumpInput(t);
+  }
+  CHECK(r.input.calls.size() == 19);
+  CHECK(Typed(r.input.calls) == "hello from my phone");
+  CHECK(r.session.InputDueMicros() == -1);
+}
+
+TEST(SessionInputAfterTextWaitsBehindIt) {
+  Rig r;
+  r.session.Begin(Hello(), shs::DesktopState::kActive, 0);
+  constexpr int64_t gap = shs::Session::kTextGapMicros;
+  r.session.OnMessage(p::Text{"ab"}, 1'000);
+  r.session.OnMessage(p::Key{0xff0d, true}, 1'001);
+  r.session.OnMessage(p::Pointer{5, 6, 1}, 1'002);
+  r.session.OnMessage(p::Text{"c"}, 1'003);
+  CHECK(r.input.calls == std::vector<std::string>{"text a"});
+  r.session.Tick(1'000 + gap);
+  CHECK((r.input.calls == std::vector<std::string>{"text a", "text b", "key 65293 down", "pointer 5,6 1"}));
+  r.session.PumpInput(1'000 + 2 * gap);
+  CHECK(r.input.calls.back() == "text c");
+  r.input.calls.clear();
+  r.session.OnMessage(p::Text{"d"}, 1'000 + 2 * gap + 1);  // too soon after "c"
+  CHECK(r.input.calls.empty());
+  r.session.PumpInput(1'000 + 3 * gap);
+  CHECK(r.input.calls == std::vector<std::string>{"text d"});
+}
+
+TEST(SessionPendingTextDroppedOnPauseLockAndClose) {
+  {
+    Rig r;
+    r.session.Begin(Hello(), shs::DesktopState::kActive, 0);
+    r.session.OnMessage(p::Text{"abc"}, 1'000);
+    r.session.OnMessage(p::Pause{}, 1'001);
+    r.session.OnMessage(p::Resume{}, 1'002);
+    r.session.PumpInput(1'000'000);
+    CHECK(Typed(r.input.calls) == "a");
+    CHECK(r.session.InputDueMicros() == -1);
+  }
+  {
+    Rig r;
+    r.session.Begin(Hello(), shs::DesktopState::kActive, 0);
+    r.session.OnMessage(p::Text{"abc"}, 1'000);
+    r.session.OnDesktop(shs::DesktopState::kLocked, 1'001);
+    r.session.OnDesktop(shs::DesktopState::kActive, 1'002);
+    r.session.PumpInput(1'000'000);
+    CHECK(Typed(r.input.calls) == "a");
+  }
+  {
+    Rig r;
+    r.session.Begin(Hello(), shs::DesktopState::kActive, 0);
+    r.session.OnMessage(p::Text{"abc"}, 1'000);
+    r.session.Close();
+    r.session.PumpInput(1'000'000);
+    CHECK(Typed(r.input.calls) == "a");
+    CHECK(r.session.InputDueMicros() == -1);
+  }
+}
+
+TEST(SessionPendingTextIsCapped) {
+  Rig r;
+  r.session.Begin(Hello(), shs::DesktopState::kActive, 0);
+  const size_t cap = shs::Session::kMaxPendingText;
+  r.session.OnMessage(p::Text{std::string(cap + 50, 'x')}, 1'000);
+  for (size_t i = 0; i < cap + 100; ++i) r.session.PumpInput(1'000 + static_cast<int64_t>(i + 1) * shs::Session::kTextGapMicros);
+  CHECK(Typed(r.input.calls).size() == cap);
 }
 
 TEST(SessionDesktopStateStopsVideoAndResumesWithKeyframe) {
