@@ -173,7 +173,7 @@ func run() error {
 		}
 	}
 	if args[0] == "version" {
-		fmt.Println(version)
+		fmt.Println(hookVersion())
 		return nil
 	}
 	if args[0] == "sessions" {
@@ -571,7 +571,7 @@ func serve(ctx context.Context, dir string, send sender, credentialDirs ...strin
 			http.Error(w, "storage_unavailable", 503)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{"schema": 1, "version": version, "service": "running", "recent": entries, "deliveryVerified": false, "codexBackend": diagnoseCodex(), "traceFailures": q.trace.failed()})
+		json.NewEncoder(w).Encode(map[string]any{"schema": 1, "version": hookVersion(), "service": "running", "recent": entries, "deliveryVerified": false, "codexBackend": diagnoseCodex(), "traceFailures": q.trace.failed()})
 	})
 	mux.HandleFunc("GET /v1/status", func(w http.ResponseWriter, r *http.Request) {
 		counts, err := q.counts()
@@ -592,7 +592,7 @@ func serve(ctx context.Context, dir string, send sender, credentialDirs ...strin
 				agents = records
 			}
 		}
-		json.NewEncoder(w).Encode(map[string]any{"schema": 1, "version": version, "releaseSequence": sequence(), "apiVersion": 2, "setupJobs": len(credentialDirs) > 0, "service": "running", "queue": counts, "deliveryVerified": false, "executable": exe, "credentialsDirectory": creds, "update": updateProgress(dir), "updatesConfigured": updatesConfigured(dir), "agents": agents, "trace": q.trace.status()})
+		json.NewEncoder(w).Encode(map[string]any{"schema": 1, "version": hookVersion(), "releaseSequence": sequence(), "apiVersion": 2, "setupJobs": len(credentialDirs) > 0, "service": "running", "queue": counts, "deliveryVerified": false, "executable": exe, "credentialsDirectory": creds, "update": updateProgress(dir), "updatesConfigured": updatesConfigured(dir), "agents": agents, "trace": q.trace.status()})
 	})
 	mux.HandleFunc("POST /v1/events", func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
