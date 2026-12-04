@@ -67,6 +67,7 @@ func TestStateDirRepairIsTraced(t *testing.T) {
 
 	noteStateDirRepair([]string{"CodexSandboxUsers"}, 0)
 	store := newMemoryTrace()
+	store.now = func() time.Time { return at }
 	stop := traceStateDirRepairs(store)
 	noteStateDirRepair([]string{"Users", "CodexSandboxUsers"}, 3)
 	stop()
